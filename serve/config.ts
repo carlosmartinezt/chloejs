@@ -241,17 +241,18 @@ function checked(specs: OptionSpec[], given: Record<string, unknown> | undefined
 }
 
 /**
- * Changes the model in an agent's agent.ts, and whether it is on Auto, and
- * hands back the agent as it now loads. Auto is written as `auto: true` on the
- * line after the model, and switching it off takes the line out. Refused as
+ * Changes the model in an agent's agent.ts, and whether it is on Auto or
+ * Best available, and hands back the agent as it now loads. Auto is written
+ * as `auto: true` on the line after the model, and Best available as
+ * `best: true` the same way: the one takes the other's line out. Refused as
  * `InCode` where the file says its model as code, like `anthropic("...")`.
  */
-export async function changeModel(agent: Home, change: { model?: string; auto?: boolean }): Promise<Agent> {
+export async function changeModel(agent: Home, change: { model?: string; auto?: boolean; best?: boolean }): Promise<Agent> {
   return changeAgentFile(agent, (text) => setModelIn(text, change));
 }
 
-/** The text of agent.ts with its model and its Auto line as `change` says. */
-export function setModelIn(text: string, change: { model?: string; auto?: boolean }): string {
+/** The text of agent.ts with its model and its Auto or Best available line as `change` says. */
+export function setModelIn(text: string, change: { model?: string; auto?: boolean; best?: boolean }): string {
   let out = text;
   if (change.model !== undefined) {
     const at = agentObject(out);
@@ -261,14 +262,24 @@ export function setModelIn(text: string, change: { model?: string; auto?: boolea
     }
     out = put(out, at, ["model"], JSON.stringify(change.model), "agent.ts");
   }
-  if (change.auto === undefined) return out;
-  const at = agentObject(out);
-  const all = entries(out, at);
-  const model = all.find((one) => one.key === "model");
-  const lineEnd = model ? out.indexOf("\n", Math.max(model.end, model.valueEnd)) : -1;
-  const own = model && lineEnd !== -1 && lineEnd < closing(out, at) && out.slice(model.valueEnd, model.end).includes(",");
-  if (!change.auto || all.some((one) => one.key === "auto") || !own) return put(out, at, ["auto"], change.auto ? "true" : null, "agent.ts");
-  return `${out.slice(0, lineEnd)}\n${indentAt(out, model.start)}auto: true,${out.slice(lineEnd)}`;
+  // Best available and Auto are the two one-after-the-model flags, and the
+  // one set takes the other's line out, so the file never says both.
+  for (const flag of ["best", "auto"] as const) {
+    const on = change[flag];
+    const other = flag === "auto" ? "best" : "auto";
+    if (on === undefined) continue;
+    if (on && change[other] !== undefined && change[other] === true) continue;
+    if (on) out = put(out, agentObject(out), [other], null, "agent.ts");
+    const at = agentObject(out);
+    const all = entries(out, at);
+    const model = all.find((one) => one.key === "model");
+    const lineEnd = model ? out.indexOf("\n", Math.max(model.end, model.valueEnd)) : -1;
+    const own = model && lineEnd !== -1 && lineEnd < closing(out, at) && out.slice(model.valueEnd, model.end).includes(",");
+    if (!on || all.some((one) => one.key === flag) || !own) out = put(out, at, [flag], on ? "true" : null, "agent.ts");
+    else out = `${out.slice(0, lineEnd)}\n${indentAt(out, model.start)}${flag}: true,${out.slice(lineEnd)}`;
+    break;
+  }
+  return out;
 }
 
 /**

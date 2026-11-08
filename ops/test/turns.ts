@@ -918,3 +918,59 @@ import { agentFor, answers, asked, codeJob, db, lastAsked, lastEffort, lastTools
   is("with none said, none is asked and none is written down", [lastEffort, (JSON.parse(row(plain.runId).trace) as { effort?: string }[]).at(-1)?.effort], [undefined, undefined]);
   answers.length = 0;
 }
+
+{
+  about("a reply that keeps asking for the same thing");
+
+  const { ANSWER_NOW, turn } = await import("#chloe/core/turn");
+  let lookedAt: string[] = [];
+  const look = Object.assign(
+    tool({ description: "Look.", inputSchema: z.object({ where: z.string(), deep: z.boolean().optional() }), execute: ({ where }) => { lookedAt.push(where); return `found at ${where}`; } }),
+    { kind: "read" as const },
+  );
+  const note = Object.assign(tool({ description: "Write it down.", inputSchema: z.object({}), execute: () => "noted" }), { kind: "edit" as const });
+  const wander = tool({ description: "Go round.", inputSchema: z.object({}), execute: () => "still nothing" });
+  let id = 0;
+  const call = (name: string, args: object = {}) => ({ id: `r${id++}`, type: "function", function: { name, arguments: JSON.stringify(args) } });
+  const wants = (...calls: ReturnType<typeof call>[]) => ({ content: "", tool_calls: calls });
+  const job: Job = { agent: "test", id: "looking", timezone: "UTC", prompt: "Look.", files: [] };
+  const agent = { ...agentFor(job), tools: { look, note, wander } };
+
+  answers.length = 0;
+  answers.push(
+    wants(call("look", { where: "a", deep: true })),
+    wants(call("look", { deep: true, where: "a" }), call("look", { where: "b" })),
+    wants(call("look", { where: "a", deep: true }), call("look", { where: "b" })),
+    "It is at a.",
+  );
+  const stuck = await turn({ agent, prompt: "Where is it?", source: "chat", thread: "test/repeats-1" });
+  is("the same look is not run twice, in whatever order its arguments come", lookedAt, ["a", "b"]);
+  is("three repeats and it is told to answer", lastAsked.at(-1)?.content, ANSWER_NOW);
+  is("and the person gets the answer, on a run that did not fail", [stuck.text, row(stuck.runId).error], ["It is at a.", null]);
+  is("the record says it was stopped", (JSON.parse(row(stuck.runId).trace) as { carried?: string }[]).some((one) => one.carried?.includes("stopped looking")), true);
+
+  lookedAt = [];
+  answers.push(wants(call("look", { where: "a" })), wants(call("note")), wants(call("look", { where: "a" })), "Changed.");
+  await turn({ agent, prompt: "Change it and check.", source: "chat", thread: "test/repeats-2" });
+  is("something done in between makes the same look worth running", lookedAt, ["a", "a"]);
+
+  lookedAt = [];
+  const again = () => wants(call("look", { where: "a" }));
+  answers.push(again(), again(), again(), again(), again(), "Done.");
+  const scheduled = await turn({ agent, prompt: "Look.", source: "schedule", job: "looking" });
+  is("with nobody waiting, a repeat is refused and the run goes on", [lookedAt, scheduled.text], [["a"], "Done."]);
+
+  const tired = { ...agent, stopWhen: isStepCount(2) };
+  answers.push(wants(call("wander")), wants(call("wander")), "Nothing yet, I looked twice.");
+  const out = await turn({ agent: tired, prompt: "Find it.", source: "chat", thread: "test/repeats-3" });
+  is("out of steps in a conversation, it answers from what it has", [out.text, row(out.runId).error], ["Nothing yet, I looked twice.", null]);
+
+  answers.push(wants(call("wander")), wants(call("wander")), wants(call("wander")));
+  const stubborn = await turn({ agent: tired, prompt: "Find it.", source: "chat", thread: "test/repeats-4" });
+  is("and if it will not, the run says it stopped", stubborn.text, "Stopped after 2 steps without finishing.");
+
+  answers.push(wants(call("wander")), wants(call("wander")));
+  const alone = await turn({ agent: tired, prompt: "Find it.", source: "schedule", job: "looking" });
+  is("out of steps with nobody waiting is still a failure", row(alone.runId).error, "Stopped after 2 steps without finishing.");
+  answers.length = 0;
+}

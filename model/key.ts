@@ -136,6 +136,17 @@ export function priced(model: string, usage: LanguageModelUsage): number | undef
   );
 }
 
+/** The one of `models` the gateway's list of prices asks the most for what it says, or none when none of them is priced. */
+export function priciest(models: string[]): string | undefined {
+  let best: [string, number] | undefined;
+  for (const model of models) {
+    const per = Number(prices.get(spelling(model))?.output);
+    if (!Number.isFinite(per) || per <= 0) continue;
+    if (!best || per > best[1]) best = [model, per];
+  }
+  return best?.[0];
+}
+
 /**
  * The gateway as a provider. It speaks the chat-completions shape, so any
  * gateway that does works, and it puts its price in `usage.cost`, which is

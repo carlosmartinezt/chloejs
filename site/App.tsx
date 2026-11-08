@@ -561,7 +561,7 @@ function Agent({
           {agent.address && <span className="dim">, at {agent.address}</span>}
         </dd>
         <dt>model</dt>
-        <dd>{owner ? <OwnModel agent={agent} /> : `${agent.model}${agent.auto ? ", on Auto" : ""}`}</dd>
+        <dd>{owner ? <OwnModel agent={agent} /> : `${agent.model}${agent.auto ? ", on Auto" : agent.best ? ", Best available" : ""}`}</dd>
         {/* The tools its agent.ts names, and a connection's, each under where it comes from. */}
         {own.length > 0 && (
           <>
@@ -640,7 +640,7 @@ function OwnModel({ agent }: { agent: AgentSummary }) {
   useEffect(() => setNow(agent), [agent]);
   useEffect(() => void api.models(agent.id).then(setOffered, () => setOffered([])), [agent.id]);
 
-  async function change(to: { model?: string; auto?: boolean }) {
+  async function change(to: { model?: string; auto?: boolean; best?: boolean }) {
     setTrouble("");
     try {
       setNow(await api.ownModel(agent.id, to));
@@ -664,6 +664,7 @@ function OwnModel({ agent }: { agent: AgentSummary }) {
       >
         {now.declaredModel}
         {now.auto && <span className="dim">, on Auto</span>}
+        {!now.auto && now.best && <span className="dim">, Best available</span>}
       </button>
       {trouble && <p className="bad">{trouble}</p>}
       {at && (
@@ -673,6 +674,11 @@ function OwnModel({ agent }: { agent: AgentSummary }) {
           search="Search models"
           choices={[
             { head: "In its agent.ts" },
+            {
+              label: now.best ? "Best available is on: turn it off" : "Best available",
+              title: `${now.declaredModel}, and when its plan is out, another model this box can run`,
+              run: () => void change({ best: !now.best }),
+            },
             now.quick || now.auto
               ? {
                   label: now.auto ? "Auto is on: turn it off" : "Auto",

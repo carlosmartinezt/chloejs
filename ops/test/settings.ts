@@ -306,6 +306,9 @@ export default defineConfig({
   is("both at once", setModelIn(file(""), { model: "x/y", auto: true }), file("\n  auto: true,").replace('"m"', '"x/y"'));
   is("a model the file says as code is the file's to change", (() => { try { return setModelIn(file("").replace('"m"', 'anthropic("m")'), { model: "x/y" }); } catch (error) { return error instanceof InCode; } })(), true);
   is("but Auto beside it is still the page's", setModelIn(file("").replace('"m"', 'anthropic("m")'), { auto: true }).includes('anthropic("m"),\n  auto: true,'), true);
+  is("Best available goes on the line after the model", setModelIn(file(""), { best: true }), file("\n  best: true,"));
+  is("and off takes the line out", setModelIn(file("\n  best: true,"), { best: false }), file(""));
+  is("the one set takes the other's line out", [setModelIn(file("\n  auto: true,"), { best: true }), setModelIn(file("\n  best: true,"), { auto: true })], [file("\n  best: true,"), file("\n  auto: true,")]);
 
   // Channels are calls in agent.ts, and the page edits the call.
   const { setChannelIn, saidChannel } = await import("#chloe/serve/config");

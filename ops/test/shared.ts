@@ -42,6 +42,14 @@ export const gateway = createServer((request, response) => {
   let raw = "";
   request.on("data", (chunk) => (raw += chunk));
   request.on("end", () => {
+    // The gateway's list of models, which learnGateway asks on each reload
+    // and on its retry after a failed one. Answered here so the retry never
+    // takes an answer a case queued for the agent.
+    if (request.method === "GET" && (request.url ?? "").includes("/models")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: [{ id: "openai/gpt-6-luna", pricing: { input: "1", output: "2" } }] }));
+      return;
+    }
     const sent = JSON.parse(raw || "{}") as { messages?: typeof lastAsked; tools?: { function?: { name?: string } }[]; reasoning_effort?: string };
     const messages = sent.messages ?? [];
     // Naming a new conversation runs beside the turn, so it is answered here

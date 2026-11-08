@@ -16,6 +16,8 @@ export interface AgentSummary {
   declaredModel: string;
   /** Whether its definition puts it on Auto. */
   auto?: boolean;
+  /** Whether its definition says Best available. */
+  best?: boolean;
   /** The quick model Auto hands an easy message, when it has one. Without one, Auto is not offered. */
   quick?: string;
   /** Every pick made on the fly: "job:<id>" or "chat:<thread>". */
@@ -88,6 +90,8 @@ export interface Step {
   carried?: string;
   /** Set on the first line of a reply on Auto: which model it went to, and why. */
   chose?: string;
+  /** Set on a line whose call did not stay where it was asked: what went where, and why. */
+  moved?: string;
   /** A message the person sent while the reply was going, read by the model here. */
   heard?: string;
   /** Set on a prompt run's model line: the tools it asked for by name. */

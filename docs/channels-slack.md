@@ -8,19 +8,41 @@ summary: Putting an agent on Slack, connected out with no public address: the tw
 chloe connects out to Slack (Slack calls this Socket Mode), so nothing needs a
 public address.
 
-1. At api.slack.com/apps, create an app and turn on Socket Mode. That makes the
-   app token, `xapp-...`.
-2. Under OAuth & Permissions, add the bot scopes `chat:write`, `im:history`,
-   `channels:history`, `groups:history`, `mpim:history`, `users:read`,
-   `files:read` and `reactions:write`. Under Event Subscriptions, subscribe to
-   `message.im`, `message.channels`, `message.groups` and `message.mpim`. Under
-   App Home, allow messages from the Messages tab. Install the app to the
-   workspace, which makes the bot token, `xoxb-...`.
-3. Put both in `.env` as `CHLOE_AGENTS_<ID>_SLACK_BOT_TOKEN` and
-   `CHLOE_AGENTS_<ID>_SLACK_APP_TOKEN`, and in the config as
-   `agents: { <id>: { slack: { bot_token: process.env.CHLOE_AGENTS_<ID>_SLACK_BOT_TOKEN, app_token: process.env.CHLOE_AGENTS_<ID>_SLACK_APP_TOKEN } } }`.
-4. Add `slack: slackChannel({ allowFrom: [] })` to the agent's `channels`, or switch Slack on from the dashboard's Channels page.
-5. Send the app a direct message. It answers with your member id, like
+1. At api.slack.com/apps, choose Create New App, then From a manifest, pick the
+   workspace and paste this, with the agent's name in place of `Agent`:
+
+   ```yaml
+   display_information:
+     name: Agent
+   features:
+     bot_user:
+       display_name: Agent
+       always_online: true
+     app_home:
+       messages_tab_enabled: true
+       messages_tab_read_only_enabled: false
+   oauth_config:
+     scopes:
+       bot: [chat:write, im:history, channels:history, groups:history, mpim:history, channels:read, groups:read, users:read, files:read, reactions:write]
+   settings:
+     event_subscriptions:
+       bot_events: [message.im, message.channels, message.groups, message.mpim]
+     interactivity:
+       is_enabled: true
+     socket_mode_enabled: true
+   ```
+
+2. Under Basic Information, App-Level Tokens, generate a token with the
+   `connections:write` scope: the app token, `xapp-...`. Then Install to
+   Workspace, which makes the bot token, `xoxb-...`, under OAuth & Permissions.
+3. On the dashboard's Channels page (`/agents/<id>/channels`), switch Slack on
+   and paste both tokens. It writes them to `.env` as
+   `CHLOE_AGENTS_<ID>_SLACK_BOT_TOKEN` and `CHLOE_AGENTS_<ID>_SLACK_APP_TOKEN`,
+   names them in the config under `agents.<id>.slack`, and adds
+   `slack: slackChannel({ allowFrom: [] })` to the agent's `channels`. An
+   agent asked to put itself on Slack sends its owner this manifest and that
+   page, and never asks for a token in a chat.
+4. Send the app a direct message. It answers with your member id, like
    `U0123ABCD`. Put that in `allowFrom`. In a Slack channel, invite the bot
    first with `/invite @name`.
 
@@ -39,3 +61,33 @@ answers `/something` itself unless the app declares it, so a job runs from a
 slash command only once it is added under Slash Commands, named like the job
 with `_` for `-`.
 
+## Reading the workspace
+
+The channel only sees messages written to the agent. To read the rest (past
+conversations, threads, files, search), connect Slack's own MCP server with a
+user token, which reads what the person who installed the app can read:
+
+1. Add user scopes to the manifest, under `oauth_config.scopes`:
+   `user: [channels:history, groups:history, im:history, mpim:history, channels:read, groups:read, im:read, mpim:read, search:read.public, search:read.private, search:read.im, search:read.mpim, search:read.files, search:read.users, users:read, files:read]`,
+   and install the app again. The user token, `xoxp-...`, is then under
+   OAuth & Permissions.
+2. At `https://api.slack.com/apps/<app id>/app-assistant`, turn on MCP server
+   access for the app. Until then the server answers "App is not enabled for
+   Slack MCP server access".
+3. Put the token in `.env` from the dashboard's Configuration page
+   (`/configuration?key=CHLOE_AGENTS_<ID>_SLACK_USER_TOKEN`).
+4. Add the connection to the agent:
+
+```ts
+connections: [
+  mcpConnection({
+    name: "slack",
+    url: "https://mcp.slack.com/mcp",
+    token: process.env.CHLOE_AGENTS_<ID>_SLACK_USER_TOKEN,
+    does: "Reads and searches the Slack workspace.",
+  }),
+],
+```
+
+With only read scopes, Slack refuses its tools that send; list the read ones
+in `tools` to keep them out of the agent's list.

@@ -29,7 +29,7 @@ import type { Agent, Job } from "#chloe/load/load";
 import { effortFor, modelFor } from "#chloe/model/choices";
 import { nameOf, type SdkModel } from "#chloe/model/key";
 import { ask as askModel, type Effort, type Message, type ToolCall } from "#chloe/model/model";
-import { loop, money, type Decided, type LoopStep } from "#chloe/core/turn";
+import { ANSWER_NOW, loop, money, type Decided, type LoopStep } from "#chloe/core/turn";
 import { cannotRun, overviewsOf, type Call, type ChloeTool, type Tools } from "#chloe/model/tool";
 
 /**
@@ -950,7 +950,7 @@ function modelStep<O extends Shape>(ctx: Ctx, name: string, options: ModelStep<O
     // Twice: a model told exactly what did not fit usually fixes it, and a
     // third go has never been the difference.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const answer = await askModel({ model: using, effort, messages, signal });
+      const answer = await askModel({ model: using, best: ctx.agent.best, effort, messages, signal });
       // Charged whether or not it came back usable, which is why this is not
       // left until the end.
       charge(answer.cost);
@@ -1069,6 +1069,7 @@ function agentStep<O extends Shape>(ctx: Ctx, name: string, options: AgentStep<O
       };
       let done = await loop({
         model: using,
+        best: ctx.agent.best,
         effort,
         messages,
         tools,
@@ -1110,9 +1111,10 @@ function agentStep<O extends Shape>(ctx: Ctx, name: string, options: AgentStep<O
         // once, with every call refused, to say what that was. Failing here
         // instead throws away the answer to work that was done.
         if (options.budget !== undefined && spent >= options.budget) throw outOfSteps;
-        messages.push({ role: "user", content: "You are out of steps, so no more tools. Answer now, from what you have done so far." });
+        messages.push({ role: "user", content: ANSWER_NOW });
         done = await loop({
           model: using,
+          best: ctx.agent.best,
           effort,
           messages,
           tools,

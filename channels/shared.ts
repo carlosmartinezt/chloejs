@@ -42,7 +42,7 @@ import { z } from "zod";
 import type { Agent, Channel, ChatHistory, Job, Running } from "#chloe/load/load";
 import type { JobConfig } from "#chloe/load/job";
 import type { Attachment } from "#chloe/model/model";
-import { AUTO, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
+import { AUTO, BEST, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
 import { current, remember, startAgain } from "#chloe/model/memory";
 import { compact } from "#chloe/model/compact";
 import { models, quickFor, UsageLimit } from "#chloe/model/model";
@@ -655,7 +655,7 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
     // where to shorten it. Any of them can still be named in full.
     const some = offered.slice(0, SHOWN);
     const lines = [
-      `This chat: ${here ?? (agent.auto ? AUTO : modelFor(agent))}${here ? "" : " (the default)"}`,
+      `This chat: ${here ?? (agent.auto ? AUTO : agent.best ? BEST : modelFor(agent))}${here ? "" : " (the default)"}`,
       ...made.map((one) => `${one.scope.slice(4)}: ${one.model}`),
       "",
       offered.length ? "I can run:" : "There is nothing to pick from: nothing this box is set up for runs the models on offer.",
@@ -665,8 +665,8 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
         : []),
       "",
       quickFor(agent.model)
-        ? "Pick one for this chat, or write /model <name>, /model <name> for <job>, /model auto, or /model default."
-        : "Pick one for this chat, or write /model <name>, /model <name> for <job>, or /model default.",
+        ? "Pick one for this chat, or write /model <name>, /model <name> for <job>, /model auto, /model best, or /model default."
+        : "Pick one for this chat, or write /model <name>, /model <name> for <job>, /model best, or /model default.",
     ];
     return { text: lines.join("\n"), buttons: some.map((one) => ({ label: one.model, sends: `/model ${one.model}` })) };
   }
@@ -691,6 +691,13 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
     choose(agent.id, scope, "");
     const now = scope.startsWith("job:") ? modelFor(agent, agent.jobs.find((one) => one.id === scope.slice(4))) : modelFor(agent);
     return { text: `${where} is back on the default, ${now}.` };
+  }
+  if (asked.pick.toLowerCase() === BEST) {
+    if (scope.startsWith("job:")) return { text: "Best available is for a chat. A job keeps the model it names." };
+    choose(agent.id, scope, BEST);
+    return {
+      text: `${where} is on Best available: ${agent.model}, and when its plan is out, another model this box can run.`,
+    };
   }
   if (asked.pick.toLowerCase() === AUTO) {
     if (scope.startsWith("job:")) return { text: "Auto is for a chat. A job keeps the model it names." };

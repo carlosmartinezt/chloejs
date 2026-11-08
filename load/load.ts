@@ -110,6 +110,14 @@ export interface AgentConfig {
    */
   auto?: boolean;
   /**
+   * Best available: a plan run out does not stop the agent. Each call is
+   * first tried by the same model on every other route set up here, then,
+   * when no route carries the model at all, on the strongest model of
+   * another plan. Every call the agent makes takes it, a job's own model
+   * included. Default: false.
+   */
+  best?: boolean;
+  /**
    * How hard the model thinks before each answer: `"low"`, `"medium"`,
    * `"high"` or `"xhigh"`. Less is faster and spends less of a plan or a key.
    * It goes with whatever model a run is on, a pick in a chat included. A job

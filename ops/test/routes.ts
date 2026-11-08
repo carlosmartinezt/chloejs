@@ -141,6 +141,13 @@ import { agentFor, answers, codeJob, db } from "./shared.ts";
     choose("test", "chat:test/auto-pick", "");
     settings.model.quickModel = "";
     is("and with no quick model it is refused", (await from("/model auto"))?.text, "There is no quick model to hand a message to. Set model.quickModel in chloe.config.ts.");
+
+    is("/model best puts one chat on Best available", (await from("/model best"))?.text, `This chat is on Best available: ${own}, and when its plan is out, another model this box can run.`);
+    is("Best available is not a pick for a job", (await from("/model best for nightly"))?.text, "Best available is for a chat. A job keeps the model it names.");
+    answers.push("So.");
+    const said = await reply("look", "test/auto-pick", plain);
+    is("a chat on Best available still runs on the agent's own model", [said.model, said.chose], [own, undefined]);
+    choose("test", "chat:test/auto-pick", "");
   } finally {
     settings.model.quickModel = before;
     answers.length = 0;

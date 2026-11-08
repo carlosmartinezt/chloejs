@@ -50,6 +50,14 @@ export interface ModelRoute {
   listed(): string[];
   /** The small, fast model it hands an easy message, from what it said it runs when last asked, or none. */
   quick?(): string | undefined;
+  /**
+   * The best model it runs, from what it said it runs when last asked, or
+   * none. It is an Anthropic route's opus when it lists one, else the one the
+   * gateway's list of prices asks the most for. With none, a call that fell
+   * over to this route keeps the model it asked for and changes only the way
+   * to it.
+   */
+  strong?(): string | undefined;
   /** Asks the program again what it runs. Called at startup and each reload, only when the program is here. */
   learn(): Promise<void>;
   /** Asks the model. */
@@ -350,6 +358,8 @@ export interface Answer {
   tokensOut: number;
   /** The effort the route asked the model for. Left out when none was asked or the route cannot say one. */
   effort?: Effort;
+  /** Set when the call did not stay where it was asked: what went where, and why, in words. */
+  moved?: string;
 }
 
 /**
@@ -380,6 +390,13 @@ export type Effort = (typeof EFFORTS)[number];
 export interface Ask {
   /** A model's name. An AI SDK model is named by nameOf() first. */
   model: string;
+  /**
+   * Best available: when the model's plan is out everywhere this machine can
+   * reach it, the call may go to the strongest model of another plan that is
+   * set up here. Set from the agent's `best`, or a chat's `best` pick. Without
+   * it, a limited call falls over only to another route for the same model.
+   */
+  best?: boolean;
   /** How hard it thinks. A route with no way to say so leaves it out of its `Answer`. */
   effort?: Effort;
   messages: Message[];
@@ -396,30 +413,80 @@ export interface Ask {
  *
  * A call the route marked TryAgain is asked again, twice, a few seconds
  * apart, so one hiccup on the way to the model does not kill the run. The
- * time limit below covers the whole of it, retries included.
+ * time limit below covers the whole of it, retries and every route tried.
+ *
+ * A call the plan marked UsageLimit is carried on: first by the same model
+ * on each other route set up here, in the order of `model.preferredRoute`,
+ * then, when the ask says `best`, by the strongest model of another plan
+ * that is set up here. What actually answered is said in the answer's
+ * `moved`, never silently.
  */
 export async function ask(request: Ask): Promise<Answer> {
-  const route = routeFor(request.model);
+  const name = viaOf(request.model);
+  const provider = providerOf(name.name);
+  const first = routeFor(request.model);
   // The one time limit, here so that every route has it: nothing else stops a
   // program that never answers, and a run waiting on it holds its job.
   const minutes = settings.model.timeLimit;
   const limit = minutes > 0 ? AbortSignal.timeout(minutes * 60_000) : undefined;
   const signal = limit && request.signal ? AbortSignal.any([request.signal, limit]) : (limit ?? request.signal);
-  const named = { ...request, model: viaOf(request.model).name, signal };
   const waits = [2_000, 8_000];
-  for (let tried = 0; ; tried++) {
-    try {
-      const own = modelRoute(route);
-      if (own) return await own.ask(named);
-      return await viaKey(named, route as "direct" | "gateway");
-    } catch (error) {
-      if (limit?.aborted && !request.signal?.aborted) {
-        throw new Error(
-          `Model call stopped: ${request.model} on the ${route} route gave no answer within ${minutes} minute${minutes === 1 ? "" : "s"} (model.timeLimit in settings).`,
-        );
+
+  const through = async (model: string, route: Route): Promise<Answer> => {
+    const sent = { ...request, model: viaOf(model).name, signal };
+    for (let tried = 0; ; tried++) {
+      try {
+        const own = modelRoute(route);
+        return own ? await own.ask(sent) : await viaKey(sent, route as "direct" | "gateway");
+      } catch (error) {
+        if (limit?.aborted && !request.signal?.aborted)
+          throw new Error(
+            `Model call stopped: ${model} on the ${route} route gave no answer within ${minutes} minute${minutes === 1 ? "" : "s"} (model.timeLimit in settings).`,
+          );
+        if (!(error instanceof TryAgain) || tried >= waits.length || request.signal?.aborted) throw error;
+        await sleep(waits[tried]);
       }
-      if (!(error instanceof TryAgain) || tried >= waits.length || request.signal?.aborted) throw error;
-      await sleep(waits[tried]);
+    }
+  };
+
+  let out: UsageLimit | undefined;
+  try {
+    return await through(request.model, first);
+  } catch (error) {
+    if (!(error instanceof UsageLimit) || request.signal?.aborted) throw error;
+    out = error;
+  }
+  const stopped = () =>
+    limit?.aborted &&
+    !request.signal?.aborted &&
+    new Error(`Model call stopped: ${request.model} gave no answer within ${minutes} minutes (model.timeLimit in settings).`);
+  // The same model, another way to it.
+  for (const route of settings.model.preferredRoute) {
+    if (route === first || !carries(route, provider) || !runnable(route)) continue;
+    try {
+      const answer = await through(request.model, route);
+      return { ...answer, moved: `${request.model} went by the ${route} route: the ${first} route was out of its limit.` };
+    } catch (error) {
+      if (stopped()) throw stopped();
+      if (!(error instanceof UsageLimit)) continue;
+      out ??= error;
     }
   }
+  // Another model, another plan: only what `best` allows, and only a route
+  // that says its best.
+  if (request.best) {
+    for (const route of settings.model.preferredRoute) {
+      if (route === first) continue;
+      const strongest = modelRoute(route)?.strong?.();
+      if (!strongest || !runnable(route) || !canRun(strongest)) continue;
+      try {
+        const answer = await through(strongest, route);
+        return { ...answer, moved: `${request.model} was out everywhere here, so ${strongest} answered on the ${route} route.` };
+      } catch (error) {
+        if (stopped()) throw stopped();
+        if (error instanceof UsageLimit) out ??= error;
+      }
+    }
+  }
+  throw out ?? new Error(`Model call stopped: ${request.model} was out of its limit on every route set up.`);
 }

@@ -101,5 +101,10 @@ A turn has no time limit of its own: each model call and each tool call has
 one, and `stopWhen` caps how many there are. So a run that worked may still hold failures:
 read its steps, not only its reply.
 
+A tool whose `kind` is `read`, `list`, `search` or `fetch` is not run twice with
+the same arguments in one reply, unless something else ran in between: the model
+is told its answer is already above. A reply that repeats itself three times, or
+reaches `stopWhen`, is told to answer from what it has.
+
 A job never imports a tool. It calls the plain function from a step, and a job
 that imports a tool fails `npm run test`.

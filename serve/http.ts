@@ -24,7 +24,7 @@ import { ROUTES, settings } from "#chloe/core/settings";
 import { hasChannel, type Agent, type ChannelRoute, type Job } from "#chloe/load/load";
 import { tryJob, type Clock } from "#chloe/core/clock";
 import { PURPOSE_HERE, alwaysOnTools, ownerPrompt } from "#chloe/core/turn";
-import { AUTO, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
+import { AUTO, BEST, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
 import { commands } from "#chloe/channels/shared";
 import { branch, current, cut, forget } from "#chloe/model/memory";
 import { models, quickFor } from "#chloe/model/model";
@@ -374,6 +374,8 @@ export function summary(agent: Agent) {
     declaredModel: agent.model,
     /** Whether its definition puts it on Auto. */
     auto: Boolean(agent.auto),
+    /** Whether its definition says best available. */
+    best: Boolean(agent.best),
     /** The quick model Auto hands an easy message, when it has one. */
     quick: quickFor(agent.model),
     /** Every choice made on the fly: for one job, or for one chat. */
@@ -919,15 +921,16 @@ const routes: Route[] = [
   {
     method: "POST",
     path: "/api/agents/:id/own-model",
-    does: "Change the model in its agent.ts, and whether it is on Auto. Hands back the agent as it now loads.",
-    takes: '{"model": "anthropic/claude-opus-5-5"}, {"auto": true}, or both',
+    does: "Change the model in its agent.ts, and whether it is on Auto or Best available. Hands back the agent as it now loads.",
+    takes: '{"model": "anthropic/claude-opus-5-5"}, {"auto": true}, {"best": true}, or combinations of one model and one of the two',
     handle: async ({ request, response, context, params }) => {
       const agent = context.agent(params.id);
-      const change = await body(request, z.object({ model: z.string().trim().min(1).optional(), auto: z.boolean().optional() }));
+      const change = await body(request, z.object({ model: z.string().trim().min(1).optional(), auto: z.boolean().optional(), best: z.boolean().optional() }));
       const model = change.model ?? agent.model;
       if (change.model && change.model !== agent.model && !models(agent).some((one) => one.model === change.model)) {
         throw new BadRequest(`${change.model} is not on offer here. GET /api/models lists what is.`);
       }
+      if (change.best && change.auto) throw new BadRequest("An agent is on Best available or on Auto, not both. Pick one.");
       if (change.auto && !quickFor(model)) throw new BadRequest(`${model} has no quick model to hand a message to. Set model.quickModel in the config.`);
       try {
         json(response, summary(await changeModel(agent, change)));
@@ -1335,8 +1338,8 @@ const routes: Route[] = [
   {
     method: "POST",
     path: "/api/agents/:id/model",
-    does: "Pick a model on the fly: for one job, or one chat, which is also what the same person's new chats then start on. An empty model takes the pick back, and \"auto\" puts a chat on Auto. Somebody invited picks for a conversation of their own, from what model.models names.",
-    takes: '{"scope": "job:<id>" | "chat:<thread>", "model": "...", "auto" or ""}',
+    does: "Pick a model on the fly: for one job, or one chat, which is also what the same person's new chats then start on. An empty model takes the pick back, and \"auto\" or \"best\" puts a chat on Auto or Best available. Somebody invited picks for a conversation of their own, from what model.models names.",
+    takes: '{"scope": "job:<id>" | "chat:<thread>", "model": "...", "auto", "best" or ""}',
     member: "chat",
     handle: async ({ request, response, context, params, who }) => {
       const agent = context.agent(params.id);
@@ -1349,7 +1352,8 @@ const routes: Route[] = [
       }
       if (model === AUTO && !scope.startsWith("chat:")) throw new BadRequest("Auto is a pick for a chat. A job keeps the model it names.");
       if (model === AUTO && !quickFor(agent.model)) throw new BadRequest(`${agent.id} has no quick model to hand a message to. Set model.quickModel in the config.`);
-      if (model && model !== AUTO && !models(agent).some((one) => one.model === model)) {
+      if (model === BEST && !scope.startsWith("chat:")) throw new BadRequest("Best available is a pick for a chat. A job keeps the model it names.");
+      if (model && model !== AUTO && model !== BEST && !models(agent).some((one) => one.model === model)) {
         throw new BadRequest(`${model} is not on offer here. GET /api/models lists what is.`);
       }
       if (who?.kind !== "member" && scope.startsWith("chat:")) threadFor(who, scope.slice(5));

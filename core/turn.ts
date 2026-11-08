@@ -16,7 +16,7 @@ import { peopleOn } from "#chloe/serve/people";
 import { abilityOn, type Agent, type ChatHistory } from "#chloe/load/load";
 import { ask, type Attachment, type Effort, type Message, type ToolCall } from "#chloe/model/model";
 import { decide } from "#chloe/model/auto";
-import { AUTO, effortFor, modelFor } from "#chloe/model/choices";
+import { AUTO, BEST, effortFor, modelFor } from "#chloe/model/choices";
 import { recall, remember } from "#chloe/model/memory";
 import { ownFolderTools, ownReadTools, ownTrialTools } from "#chloe/model/tools/self";
 import { approval, check, connectionsUsed, describe, overviewsOf, run, type Call, type ChloeTool, type ToolContext, type ToolKind, type Tools } from "#chloe/model/tool";
@@ -229,6 +229,23 @@ const STOP_WHEN = isStepCount(40);
  */
 const TOOL_MINUTES = 10;
 
+/** The kinds of tool that only look, so asking the same again changes nothing. */
+const LOOKS: ReadonlySet<ToolKind> = new Set(["read", "list", "search", "fetch"]);
+/** How many calls a reply may repeat before it is told to answer: a model doing this is going round in circles, and more steps do not help. */
+const REPEATS_IN_A_REPLY = 3;
+/** What a model that has to stop is told. Its tools stay listed, because a provider can refuse a conversation with past calls and no tools. */
+export const ANSWER_NOW = "No more tools. Answer now, from what you have done so far, and say in one line what you did not get to.";
+
+/** A call as something to compare: the tool, then its arguments in one order. */
+function sameCall(call: ToolCall): string {
+  try {
+    const args = Object.entries(JSON.parse(call.function.arguments || "{}") as object).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `${call.function.name} ${JSON.stringify(args)}`;
+  } catch {
+    return `${call.function.name} ${call.function.arguments}`;
+  }
+}
+
 /** An agent's `stopWhen` as a list, the way the loop checks it. */
 function stopWhenOf(agent: Agent): StopCondition<any>[] {
   const said = agent.stopWhen ?? STOP_WHEN;
@@ -324,8 +341,9 @@ export async function turn(options: Ask): Promise<Result> {
 /** One reply, recorded as `runId`. `mine` is its place in `going`, when it is in a conversation with somebody. */
 async function answer({ agent, prompt, asked, attachments, model, thread, source, job, history, said, calling, writing, talkingTo, timeZone, owner, without, guest, fromOwner, mayChangeAgent, sendFile, user, person = personAsking(), instead, signal, trial }: Ask, runId: string, mine?: Going): Promise<Result> {
   // Auto when the chat's pick says so, or the agent does and nothing picked another.
+  const best = model === BEST || (!model && agent.best);
   const auto = model === AUTO || (!model && agent.auto) ? await decide(agent, asked ?? prompt, thread, signal) : undefined;
-  const using = auto?.model ?? model ?? modelFor(agent);
+  const using = auto?.model ?? (model === BEST ? undefined : model) ?? modelFor(agent);
   const trace: LoopStep[] = auto ? [{ step: 0, at: new Date().toISOString(), chose: auto.why, ...(auto.cost !== undefined && { cost: auto.cost }), ...(auto.unpriced && { unpriced: true }) }] : [];
 
   const started = new Date().toISOString();
@@ -354,7 +372,7 @@ async function answer({ agent, prompt, asked, attachments, model, thread, source
       return taken;
     },
   };
-  const result = await go({ agent, runId, model: using, messages, trace, job, source, thread, said, calling, writing, without, guest, fromOwner, mayChangeAgent, sendFile, user, person, instead, signal, inbox });
+  const result = await go({ agent, runId, model: using, best, messages, trace, job, source, thread, said, calling, writing, without, guest, fromOwner, mayChangeAgent, sendFile, user, person, instead, signal, inbox });
   // A reply that stopped early (out of steps, a sign-in) never asked for its
   // last messages, and nothing else will read them.
   if (!mine) return result;
@@ -588,6 +606,8 @@ interface GoOptions {
   agent: Agent;
   runId: string;
   model: string;
+  /** The agent's `best`, or the chat's pick of the same: on the plan's limit, another route, then another plan's best model. */
+  best?: boolean;
   messages: Message[];
   /** What the record already holds, which the loop's lines are added to. */
   trace: LoopStep[];
@@ -624,7 +644,7 @@ async function loopFor(options: GoOptions): Promise<Result> {
     return placed;
   });
   const tools = toolsFor(agent, options.without, { ...options, sendFile, chat: Boolean(thread) });
-  const before = answers(trace);
+  let before = answers(trace);
   const calls: Result["calls"] = [];
   // An eval answers every tool itself, so nothing it does is written anywhere.
   const committed = (end: { summary?: string; error?: string }) =>
@@ -635,17 +655,19 @@ async function loopFor(options: GoOptions): Promise<Result> {
   let answered: LoopStep | undefined;
 
   try {
-    const done = await duringRun(runId, () =>
+    const go = (last: boolean) => duringRun(runId, () =>
       loop({
         model: options.model,
+        best: options.best,
         effort: effortFor(agent, agent.jobs.find((one) => one.id === job)),
         messages: options.messages,
         tools,
         context: { agent, ...(options.user && { user: options.user }) },
-        stopWhen: stopWhenOf(agent),
-        before: options.before,
+        stopWhen: last ? [isStepCount(1)] : stopWhenOf(agent),
+        before: last ? undefined : options.before,
         readOutside: options.readOutside,
-        toolApproval: agent.toolApproval,
+        toolApproval: last ? () => ({ type: "denied", reason: "you have no more steps. Answer now, from what you have done" }) : agent.toolApproval,
+        repeats: last || !thread ? undefined : REPEATS_IN_A_REPLY,
         signal: options.signal,
         instead,
         inbox: options.inbox,
@@ -665,6 +687,16 @@ async function loopFor(options: GoOptions): Promise<Result> {
         },
       }),
     );
+    let done = await go(false);
+    // Somebody is waiting on a reply, so what it found is worth more to them
+    // than a note that it stopped. A job's prompt has nobody waiting and fails.
+    if (done.stopped === "steps" && thread) {
+      before = answers(trace);
+      trace.push({ step: before, at: new Date().toISOString(), carried: "It stopped looking here, and was told to answer from what it had." });
+      options.messages.push({ role: "user", content: ANSWER_NOW });
+      const last = await go(true);
+      if (!last.stopped) done = { ...last, earlier: [...done.earlier, ...last.earlier] };
+    }
     // A run that carried on has steps and spending from before it stopped.
     const steps = answers(trace);
     const cost = costOf(trace);
@@ -748,10 +780,12 @@ export interface LoopStep {
   effort?: Effort;
   /** Set on a model answer that came with no price. */
   unpriced?: boolean;
-  /** Set on the line where a run the service stopped picked up again: what happened, in words. */
+  /** Set on the line where a run stopped and went on another way: what happened, in words. */
   carried?: string;
   /** Set on the first line of a reply on Auto: which model it went to, and why, in words. */
   chose?: string;
+  /** Set on a line whose call did not stay where it was asked: what went where, and why, in words. */
+  moved?: string;
   /** A message the person sent while the reply was going, handed to the model here. */
   heard?: string;
 }
@@ -779,6 +813,8 @@ export interface Inbox {
  */
 export async function loop(options: {
   model: string;
+  /** Best available: the agent's `best`, or the chat's pick of the same. Set on every model ask of this run. */
+  best?: boolean;
   /** How hard the model thinks at each answer. Default: the model's own. */
   effort?: Effort;
   messages: Message[];
@@ -802,6 +838,8 @@ export async function loop(options: {
   instead?: Ask["instead"];
   /** The AI SDK's `toolApproval`, asked before each tool runs. Without one, only each tool's `needsApproval` is. */
   toolApproval?: ToolApprovalConfiguration<any, any>;
+  /** How many repeated calls end the loop, as running out of steps does. Without it a repeat is only refused. */
+  repeats?: number;
   /**
    * Whether a call that needs a person stops the loop to ask them. Without it
    * such a call is refused, because there is nobody to wait for.
@@ -847,6 +885,10 @@ export async function loop(options: {
   // that changes the agent, or one marked `afterOutside`, is refused: what it
   // read could be asking for it. The owner's next message starts clean.
   let readOutside = options.readOutside ?? "";
+  // The calls that only looked since the last one that did something. The
+  // same call again is not run: what it found is already in the conversation.
+  const looked = new Set<string>();
+  let repeats = 0;
   const earlier: string[] = [];
   const hand = (texts: string[], step: number) => {
     for (const text of texts) {
@@ -862,7 +904,7 @@ export async function loop(options: {
     if (resume) {
       toolCalls = resume.calls;
     } else {
-      const answer = await until(options.signal, ask({ model: options.model, effort: options.effort, messages: options.messages, tools: specs, signal: options.signal, onText: options.onText }));
+      const answer = await until(options.signal, ask({ model: options.model, best: options.best, effort: options.effort, messages: options.messages, tools: specs, signal: options.signal, onText: options.onText }));
       if (answer.cost === undefined) unpriced++;
       cost += answer.cost ?? 0;
       options.onStep?.({
@@ -872,6 +914,7 @@ export async function loop(options: {
         ...(answer.dropped && { dropped: answer.dropped }),
         wants: answer.toolCalls.map((c) => c.function.name),
         ...(answer.effort && { effort: answer.effort }),
+        ...(answer.moved && { moved: answer.moved }),
         ...(answer.cost === undefined ? { unpriced: true } : { cost: answer.cost }),
       });
 
@@ -906,14 +949,23 @@ export async function loop(options: {
       const decided = resume && n === 0 ? resume.decided : undefined;
       const one = options.tools[call.function.name];
       if (one) options.onCall?.(call.function.name);
+      const looking = one?.kind && LOOKS.has(one.kind) ? sameCall(call) : undefined;
+      const repeated = looking !== undefined && looked.has(looking);
+      if (repeated) repeats++;
       const ran =
         (one?.changesAgent || one?.afterOutside) && readOutside
           ? refusedCall(call, `this reply used ${readOutside}, and what it read may be what asked for this. Say what you would ${one?.changesAgent ? "change" : "run"}, and your owner can ask for it in their next message`)
+          : repeated
+            ? refusedCall(call, "you already made this exact call in this reply, and its answer is above. Use it, or answer with what you have")
           : await runTool(options.tools, call, { context: options.context, instead: options.instead, toolApproval: options.toolApproval, canAsk: options.canAsk, decided, signal: options.signal });
       if ("person" in ran) {
         return { text: "", steps, cost, unpriced, calls, earlier, stopped: "person", waiting: { calls: toolCalls.slice(n), reason: ran.person, input: ran.args } };
       }
       const { output, args, failed, refused, signIn } = ran;
+      if (!failed && !refused) {
+        if (looking !== undefined) looked.add(looking);
+        else looked.clear();
+      }
       if (one && !one.own && !refused && !readOutside) readOutside = call.function.name;
       step.toolCalls.push({ type: "tool-call", toolCallId: call.id, toolName: call.function.name, input: args });
       step.toolResults.push({ type: "tool-result", toolCallId: call.id, toolName: call.function.name, input: args, output });
@@ -948,7 +1000,7 @@ export async function loop(options: {
     // Stopped while it still wanted to go on is an answer, not a crash: an
     // empty string here would read as nothing being wrong.
     const met = await Promise.all(options.stopWhen.map((one) => one({ steps: taken as never })));
-    if (met.some(Boolean)) return { text: outOfStepsText(steps + 1), steps: steps + 1, cost, unpriced, calls, earlier, stopped: "steps" };
+    if (met.some(Boolean) || (options.repeats !== undefined && repeats >= options.repeats)) return { text: outOfStepsText(steps + 1), steps: steps + 1, cost, unpriced, calls, earlier, stopped: "steps" };
     hand(options.inbox?.take() ?? [], steps);
   }
 }

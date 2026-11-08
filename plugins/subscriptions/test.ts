@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { about, failed, is } from "#chloe/ops/check";
-import { agentFor, answers, codeJob, db } from "#chloe/ops/test/shared";
+import { agentFor, answers, codeJob, db, gatewayUrl } from "#chloe/ops/test/shared";
 
 {
   about("reading a reply from a cli");
@@ -756,8 +756,9 @@ import { agentFor, answers, codeJob, db } from "#chloe/ops/test/shared";
     is("and any other failure in opencode's words", unavailable, "Model call refused: opencode: Model unavailable: opencode-go/missing");
 
     // Through ask() a cut-off answer is tried again rather than failing the
-    // run. A refusal in words, a usage limit and a call that keeps failing
-    // are not: the first two fail the same way every time, the last gives up.
+    // run, and a usage limit is carried on to another route. A refusal in
+    // words and a call that keeps failing are not retried: the first fails
+    // the same way every time, the last gives up.
     const { TryAgain } = await import("#chloe/model/model");
     const prompts = async () => (await logged()).filter((one) => one.path?.endsWith("/prompt")).length;
     await writeFile(standInLog, "");
@@ -773,11 +774,15 @@ import { agentFor, answers, codeJob, db } from "#chloe/ops/test/shared";
     is("a refusal in words is not tried again", [stillMissing, await prompts()], ["Model call refused: opencode: Model unavailable: opencode-go/missing", 1]);
 
     await writeFile(standInLog, "");
+    pin("/nowhere/claude", "/nowhere/codex", opencodeCli);
+    const wasKey = settings.model.key;
+    settings.model.key = "";
     const stillLimited = await ask({ model: "openai/limit via opencode", messages: [{ role: "user", content: "hi" }] }).then(
       () => undefined,
       (error: Error) => error,
     );
-    is("nor is a usage limit", [stillLimited instanceof UsageLimit, await prompts()], [true, 1]);
+    is("nor is a usage limit, where no other route can carry the model", [stillLimited instanceof UsageLimit, await prompts()], [true, 1]);
+    settings.model.key = wasKey;
 
     await writeFile(standInLog, "");
     const gaveUp = await ask({ model: "openai/wobbly via opencode", messages: [{ role: "user", content: "hi" }] }).then(
@@ -796,6 +801,74 @@ import { agentFor, answers, codeJob, db } from "#chloe/ops/test/shared";
       (error: Error) => error.message,
     );
     is("a program that is not there says so", absent.startsWith("The opencode route needs"), true);
+
+    // A plan run out is not the end of the call. First the same model on
+    // every other route set up here, and then, only on `best` (or an agent's
+    // `best: true`), another plan's best model. What answered is said in
+    // `moved`, on the run's line.
+    const claudeLimited = await fake(
+      "claude-out",
+      `echo '{"type":"result","is_error":true,"result":"You have hit your usage limit. Your limit will reset at 5pm (UTC)."}'`,
+    );
+    const codexFive = await fake(
+      "codex-five",
+      `echo '{"type":"item.completed","item":{"type":"agent_message","text":"Five."}}'; echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'`,
+    );
+    const catalogue2 = await fake(
+      "codex-catalogue2",
+      `echo '{"models":[{"slug":"gpt-6.2-pro","visibility":"list"},{"slug":"gpt-6-luna","visibility":"list"}]}'`,
+    );
+    // The gateway's own list is not fetched here: model.gatewayUrl points
+    // somewhere dead for the listing, so the prices below stay.
+    const wasUrl = settings.model.gatewayUrl;
+    settings.model.key = "";
+    Object.assign(settings.model, { preferredRoute: ["claude", "codex", "antigravity", "opencode", "gateway"], keys: { anthropic: "", openai: "" }, gatewayUrl: "http://127.0.0.1:9/chat/completions" });
+    pin(claudeLimited, catalogue2, opencodeCli);
+    (await import("#chloe/model/key")).learnPrices([
+      { id: "openai/gpt-6.2-pro", pricing: { input: "1", output: "4" } },
+      { id: "openai/gpt-6-luna", pricing: { input: "1", output: "2" } },
+    ]);
+    await learnModels();
+    Object.assign(settings.model, { gatewayUrl });
+    pin(claudeLimited, codexFive, opencodeCli);
+    const hitsLimit = await ask({ model: "anthropic/claude-haiku-5-5", messages: [{ role: "user", content: "hi" }] }).then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    is("a limit with nowhere else to go is said as one", hitsLimit instanceof UsageLimit, true);
+    const bestAnswered = await ask({ model: "anthropic/claude-haiku-5-5", best: true, messages: [{ role: "user", content: "hi" }] });
+    is(
+      "with best, the strongest model of another plan takes the call",
+      [bestAnswered.text, bestAnswered.moved],
+      ["Five.", "anthropic/claude-haiku-5-5 was out everywhere here, so openai/gpt-6.2-pro answered on the codex route."],
+    );
+    pin(claudeLimited, "/nowhere/codex", opencodeCli);
+    settings.model.key = "k";
+    // The same model on another route: a gateway of the case's own, so what
+    // it answers and how many calls it took are the case's to say.
+    const { createServer } = await import("node:http");
+    const calls: string[] = [];
+    const own = createServer((request, response) => {
+      let raw = "";
+      request.on("data", (chunk) => (raw += chunk));
+      request.on("end", () => {
+        void calls.push(raw);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Through the little gateway." } }], usage: { prompt_tokens: 1, completion_tokens: 4, cost: 0.0005 } }));
+      });
+    });
+    await new Promise<void>((up) => own.listen(0, "127.0.0.1", up));
+    const ownUrl = `http://127.0.0.1:${(own.address() as { port: number }).port}/v1/chat/completions`;
+    Object.assign(settings.model, { gatewayUrl: ownUrl });
+    const sameModel = await ask({ model: "anthropic/claude-haiku-5-5", best: true, messages: [{ role: "user", content: "hi" }] });
+    is(
+      "the same model is first tried on each other route this box can reach it by",
+      [sameModel.text, sameModel.moved],
+      ["Through the little gateway.", "anthropic/claude-haiku-5-5 went by the gateway route: the claude route was out of its limit."],
+    );
+    is("and it took one call", calls.length, 1);
+    own.close();
+    Object.assign(settings.model, { key: "", gatewayUrl: wasUrl });
 
     // What is on offer is what this box can run: a route with no program is left out.
     Object.assign(settings.model, { preferredRoute: ["claude", "codex", "opencode", "gateway"], key: "", models: ["openai/gpt-6-luna", "anthropic/claude-sonnet-5", "openai/gpt-6-luna"] });

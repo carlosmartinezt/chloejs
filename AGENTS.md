@@ -494,8 +494,17 @@ that can carry any provider.
 
 A call that fails in a way a fresh try might fix is asked again, twice:
 `TryAgain` in `model/model.ts`, thrown by the route for a cut stream or a
-dropped connection and retried in `ask()`. A refusal in words, a missing
-credential and a usage limit fail at once.
+dropped connection and retried in `ask()`. A refusal in words and a missing
+credential fail at once. A `UsageLimit` is carried on in `ask()`: the same
+model on each other route set up here, in `model.preferredRoute`'s order,
+then, only when `best` sits on the ask (the agent's `best: true`, or a chat's
+`best` pick, set on every ask of that agent by the runners), the strongest
+model of another plan that says one (`strong` on a `ModelRoute`: the opus on
+the claude route's list, else the one the gateway's list of prices asks the
+most for). What answered instead is said in the answer's `moved`, which the
+run's line keeps. Whatever the fallback uses was set up by the owner: a route
+they did not set up here is never reached for, and no list of model names is
+kept in this repo to pick from.
 
 **A subscription and an API key are both ways to the same model.** Anthropic or
 OpenAI models over a key is the direct route, or the gateway's: put that one
@@ -533,7 +542,10 @@ says which wins: a pick for the job, the job's own, a pick for the agent, the
 agent's own. The three runners read it; nothing else decides a model.
 Auto is the one exception, and only for a reply: `decide()` in `model/auto.ts`,
 called at the top of `answer()` in `core/turn.ts` when the chat's pick is
-`"auto"` or the agent says `auto: true` and nothing picked another. It asks the
+`"auto"` or the agent says `auto: true` and nothing picked another. Best
+available (`"best"`, `best: true`) is the other pick, and it decides nothing:
+the model stays the agent's own, and `ask()` carries the flag so a call whose
+plan is out lands somewhere else. It asks the
 quick model (`quickFor()` in `model/model.ts`: `model.quickModel`, else the
 `quick` of the route the agent's model goes by) and the reply runs on what it
 said, with the reason as the run's first line. Never decide after a reply has

@@ -24,6 +24,14 @@ db.prepare("delete from choices where scope = 'agent'").run();
 /** The pick for one chat that hands each message to the quick model first, as `auto` on an agent does. */
 export const AUTO = "auto";
 
+/**
+ * The pick for one chat, or `best: true` on an agent, that keeps the model
+ * anyone would reach for: the agent's own, its limit-day stand-in and then
+ * another plan's best. Jobs of an agent with `best` take the calls it says,
+ * their own model included.
+ */
+export const BEST = "best";
+
 /** "job:<id>" for one job, "chat:<thread>" for one conversation, "person:<email or owner>" for what a person last picked on the page. */
 export type Scope = `job:${string}` | `chat:${string}` | `person:${string}`;
 

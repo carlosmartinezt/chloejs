@@ -27,7 +27,7 @@ tool or channel exists only because it names it.
 | `abilities` | memory on, the rest off | Built-in tools to switch on. Below. |
 | `memory` | its own folder in `data/memory` | Where it keeps notes between runs. Below. |
 | `folder` | the folder `agent.ts` is in | Where its skills, scripts, prompts and evals are. |
-| `stopWhen` | 40 steps | When a turn has to stop, as the AI SDK's `stopWhen`, like `isStepCount(20)`. |
+| `stopWhen` | 40 steps | When a turn has to stop, as the AI SDK's `stopWhen`, like `isStepCount(20)`. A reply in a conversation that reaches it is told to answer from what it has, so the person gets an answer rather than a note that it stopped. |
 | `toolApproval` | every call allowed | Asked before each tool call in a turn, as the AI SDK's `toolApproval`. A call that needs a person is refused, because a turn does not wait. |
 
 A turn is one answer to a message, or one run of a job that is a prompt. A

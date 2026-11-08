@@ -276,7 +276,7 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
   open.current = thread;
   // One this conversation has, or else the one this person last picked.
   const picked = summary?.chosen.find((one) => one.scope === `chat:${thread}`)?.model ?? summary?.mine;
-  const model = picked === "auto" || (!picked && summary?.auto) ? "Auto" : modelName(picked ?? summary?.model ?? "");
+  const model = picked === "auto" || (!picked && summary?.auto) ? "Auto" : picked === "best" || (!picked && summary?.best) ? "Best available" : modelName(picked ?? summary?.model ?? "");
   const short = shortChoices(offered, (one) => void pick(one), picked ?? summary?.model);
   const titled = (name: string) => summary?.titles?.[name] ?? words(name);
   /** Where a tool comes from, in words: the agent's own, built into the runtime, or a connection or channel it was given. */
@@ -1142,7 +1142,7 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
               search={short.length ? undefined : "Search models"}
               choices={short.length ? short : [
                 { head: "For this conversation" },
-                { label: `Default (${summary.auto ? "Auto" : summary.model})`, run: () => void pick(""), current: !picked },
+                { label: `Default (${summary.auto ? "Auto" : summary.best ? "Best available" : summary.model})`, run: () => void pick(""), current: !picked },
                 ...(summary.quick && !summary.auto
                   ? [
                       {
@@ -1153,6 +1153,12 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
                       },
                     ]
                   : []),
+                {
+                  label: "Best available",
+                  title: `${summary.model}, and when its plan is out, another model this box can run`,
+                  run: () => void pick("best"),
+                  current: picked === "best",
+                },
                 ...modelChoices(offered, (one) => void pick(one), picked),
               ]}
             />
