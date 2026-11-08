@@ -113,8 +113,12 @@ function Secrets({ channel, busy, save }: { channel: ChannelShown; busy: boolean
         <label key={one.path}>
           <span className="name">{one.label}</span>
           <input
-            type="password"
+            type="text"
+            className="secret"
             autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             disabled={busy}
             value={draft[one.path] ?? ""}
             placeholder={one.set ? "set: type to replace it" : "not set"}

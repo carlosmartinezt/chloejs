@@ -1561,12 +1561,19 @@ div.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin
 .config-nav a { padding: 6px 10px; border-radius: 6px; color: var(--dim); text-decoration: none; }
 .config-nav a:hover { background: var(--inline); color: var(--ink); text-decoration: none; }
 .config-nav a.inside { padding-left: 24px; font-weight: 400; }
-.config .setting { scroll-margin-top: calc(var(--bar-h) + 20px); }
-.config .setting .setting { margin: 0 0 30px; }
-.config .setting h3 { margin: 24px 0 6px; }
-.config hr.part { max-width: 820px; margin: 0 0 8px; border: 0; border-top: 1px solid var(--line); }
+/* Each section a card, tinted so the white boxes inside stand out; a
+   connection inside Connections is a plain card of its own. */
+.config .setting { scroll-margin-top: calc(var(--bar-h) + 20px); margin: 0 0 22px; padding: 0 26px 20px;
+  background: color-mix(in srgb, var(--inline) 55%, var(--surface)); border: 1px solid var(--line); border-radius: 12px; }
+.config .setting h2 { margin: 0 -26px 14px; padding: 16px 26px 12px; border-bottom: 1px solid var(--line); }
+.config .setting .setting { margin: 14px 0 0; padding: 0 20px 16px; background: var(--surface); border-radius: 10px; }
+.config .setting h3 { margin: 0 -20px 10px; padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+/* A key typed in a plain box drawn as dots, so no password manager takes it for a sign-in. */
+input.secret { -webkit-text-security: disc; }
 @media (max-width: 860px) {
   .config { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .config-nav { position: static; display: flex; flex-wrap: wrap; margin: 0 0 12px; }
   .config-nav a.inside { padding-left: 10px; }
+  .config .setting { padding: 0 16px 16px; }
+  .config .setting h2 { margin: 0 -16px 12px; padding: 14px 16px 10px; }
 }

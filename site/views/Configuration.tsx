@@ -79,7 +79,6 @@ export function Configuration() {
               <Fields fields={fields} saved={saved} asks={email(sections)} />
             </section>
 
-            <hr className="part" />
             <section className="setting" id="connections">
               <h2>Connections</h2>
               <p className="empty">The outside services that tools and channels work through.</p>
@@ -104,7 +103,6 @@ export function Configuration() {
               })}
             </section>
 
-            <hr className="part" />
             <section className="setting" id="serve">
               <h2>Serve</h2>
               <Fields fields={fields} saved={saved} asks={SERVE} />
@@ -117,7 +115,6 @@ export function Configuration() {
           </>
         )}
 
-        <hr className="part" />
         <section className="setting" id="keys">
           <h2>Keys</h2>
           <Keys key={round} />

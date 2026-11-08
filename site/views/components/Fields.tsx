@@ -97,9 +97,13 @@ export function Fields({ fields, asks, saved }: { fields: Field[]; asks: Ask[]; 
             ) : (
               <span className="with">
                 <input
-                  type={ask.kind === "secret" ? "password" : "text"}
+                  type="text"
+                  className={ask.kind === "secret" ? "secret" : undefined}
                   inputMode={ask.kind === "number" ? "decimal" : undefined}
                   autoComplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore
                   spellCheck={false}
                   value={String(draft[ask.path] ?? "")}
                   onChange={(event) => set(event.target.value)}
