@@ -38,11 +38,25 @@ export function duckDuckGoResults(html: string): Found[] {
   return found;
 }
 
+/**
+ * `fetch`, with a failure to connect said in words: on its own it is only
+ * "fetch failed", which names neither the service nor the reason.
+ */
+export async function reach(service: string, url: string | URL, init: RequestInit, then = ""): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } })?.cause;
+    const why = cause?.code ?? cause?.message ?? (error instanceof Error ? error.message : String(error));
+    throw new Error(`${service} could not be reached (${why}).${then && ` ${then}`}`);
+  }
+}
+
 async function duckDuckGo(query: string, count: number): Promise<Found[]> {
-  const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+  const response = await reach("DuckDuckGo", `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
     headers: { "User-Agent": "Mozilla/5.0 (compatible; chloe)" },
     signal: AbortSignal.timeout(30_000),
-  });
+  }, "It refuses machines that search often: set connections.brave.api_key to search through Brave.");
   if (!response.ok) throw new Error(`DuckDuckGo answered ${response.status}. Set connections.brave.api_key to search through Brave.`);
   const html = await response.text();
   const found = duckDuckGoResults(html);

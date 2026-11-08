@@ -13,6 +13,7 @@ import { request as http } from "node:http";
 import { request as https } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { basename } from "node:path";
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 
 import { typeOfFile } from "#chloe/services/chatFilesService";
 import { madeFolder } from "#chloe/services/receivedService";
@@ -126,6 +127,31 @@ interface Reply {
   bytes: Buffer;
 }
 
+/**
+ * The body as the page wrote it. Some sites compress a reply though they were
+ * asked not to (`Accept-Encoding: identity`), and read as text that is only
+ * unreadable bytes. Never more than `LARGEST` once unpacked.
+ */
+export function unpacked(bytes: Buffer, encoding: string): Buffer {
+  const limit = { maxOutputLength: LARGEST };
+  switch (encoding.trim().toLowerCase()) {
+    case "gzip":
+    case "x-gzip":
+      return gunzipSync(bytes, limit);
+    case "deflate":
+      try {
+        return inflateSync(bytes, limit);
+      } catch {
+        // Some servers send deflate without the wrapper it is meant to have.
+        return inflateRawSync(bytes, limit);
+      }
+    case "br":
+      return brotliDecompressSync(bytes, limit);
+    default:
+      return bytes;
+  }
+}
+
 function get(url: URL): Promise<Reply> {
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(`Only http and https pages, not ${url.protocol}`);
   // A literal address is connected to without a lookup, so it is checked here.
@@ -163,7 +189,12 @@ function get(url: URL): Promise<Reply> {
           } catch {
             decoder = new TextDecoder();
           }
-          const bytes = Buffer.concat(chunks);
+          let bytes: Buffer;
+          try {
+            bytes = unpacked(Buffer.concat(chunks), String(response.headers["content-encoding"] ?? ""));
+          } catch (error) {
+            return reject(new Error(`${url.href} sent a compressed page that could not be unpacked: ${error instanceof Error ? error.message : error}`));
+          }
           resolve({
             status: response.statusCode ?? 0,
             location: response.headers.location,

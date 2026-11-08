@@ -104,3 +104,36 @@ import { about, is } from "#chloe/ops/check";
     [{ title: "AI & events", url: "https://example.com/ai-events?city=nyc", snippet: "The best AI events in NYC" }],
   );
 }
+
+{
+  about("a page sent compressed though it was asked not to be");
+  const { unpacked } = await import("./webService.ts");
+  const { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } = await import("node:zlib");
+  const page = Buffer.from("<html><body>Change Your Questions</body></html>");
+  is(
+    "gzip, deflate with and without its wrapper, and brotli are unpacked, and anything else is left as it came",
+    [
+      unpacked(gzipSync(page), "gzip"),
+      unpacked(deflateSync(page), "deflate"),
+      unpacked(deflateRawSync(page), "deflate"),
+      unpacked(brotliCompressSync(page), "br"),
+      unpacked(page, ""),
+    ].map(String),
+    Array(5).fill(String(page)),
+  );
+}
+
+{
+  about("a search service that cannot be reached");
+  const { reach } = await import("./searchService.ts");
+  const { createServer } = await import("node:net");
+  // A port that was free a moment ago, so nothing answers on it.
+  const port = await new Promise<number>((done) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => done(port));
+    });
+  });
+  const said = await reach("A search", `http://127.0.0.1:${port}/`, {}, "Try another.").then(() => "", (error: Error) => error.message);
+  is("says which service, why, and what to do, not only \"fetch failed\"", said, "A search could not be reached (ECONNREFUSED). Try another.");
+}

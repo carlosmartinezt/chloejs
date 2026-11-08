@@ -1,13 +1,13 @@
 // Brave Search, on a key: web results from Brave's own index, through its API.
 import { settings } from "#chloe/core/settings";
-import type { Found } from "./searchService.ts";
+import { reach, type Found } from "./searchService.ts";
 
 /** Asks Brave for up to `count` results. Throws with Brave's own words when it refuses. */
 export async function braveSearch(query: string, count: number): Promise<Found[]> {
   const url = new URL("https://api.search.brave.com/res/v1/web/search");
   url.searchParams.set("q", query);
   url.searchParams.set("count", String(Math.min(count, 20)));
-  const response = await fetch(url, {
+  const response = await reach("Brave Search", url, {
     headers: { Accept: "application/json", "X-Subscription-Token": settings.connections.brave.api_key },
     signal: AbortSignal.timeout(30_000),
   });
