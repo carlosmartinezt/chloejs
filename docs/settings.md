@@ -50,7 +50,8 @@ message saying a key is missing gives both the name and the config line.
 | `email.provider` | What carries mail a job sends with `deliverEmail()`: `"resend"` (the default), `"gmail"`, or `"none"` to log it and send nothing. | [Connections](/docs/connections#which-address-mail-comes-from) |
 | `connections.google` | The Google account and the app it signs in with. | [Connections](/docs/connections#google) |
 | `connections.resend` | The Resend key, and chloe's alert mail. | [Connections](/docs/connections#resend) |
-| `connections.brave` | The Brave Search key `web.search` uses. Without one it searches DuckDuckGo. | [Connections](/docs/connections#brave-search) |
+| `connections.tavily` | The Tavily key `web.search` uses first. | [Connections](/docs/connections#web-search) |
+| `connections.brave` | The Brave Search key `web.search` uses when there is no Tavily key. Without either it searches DuckDuckGo. | [Connections](/docs/connections#web-search) |
 | `agents.<id>` | Each agent's channel tokens, under the `id` in its `agent.ts`. | [Channels](/docs/channels) |
 | `serve` | Where the port listens: `127.0.0.1:3067`. Change takes a restart. `serve.url` is the address the dashboard is opened at from elsewhere, so an agent can link to a file in its memory. `serve.ownerKey` is the key a copy in a machine takes as its owner, from the copy that made it, and `serve.stopAfter` the idle minutes before a copy stops itself. | [The site](/docs/the-page), [Machines](/docs/machines#on-your-page) |
 | `machine` | Whether this chloe runs in a machine of its own, the shell user, the workspace, the hosts the shell may reach, the base image, and the keys every machine this copy makes is given. | [Machines](/docs/machines) |

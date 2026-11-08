@@ -137,3 +137,33 @@ import { about, is } from "#chloe/ops/check";
   const said = await reach("A search", `http://127.0.0.1:${port}/`, {}, "Try another.").then(() => "", (error: Error) => error.message);
   is("says which service, why, and what to do, not only \"fetch failed\"", said, "A search could not be reached (ECONNREFUSED). Try another.");
 }
+
+{
+  about("searching through Tavily when its key is set");
+  const { settings } = await import("#chloe/core/settings");
+  const { searchWeb } = await import("./searchService.ts");
+  const real = globalThis.fetch;
+  const was = settings.connections.tavily.api_key;
+  let sent: { url: string; auth: string; body: Record<string, unknown> } | undefined;
+  let answer = new Response(JSON.stringify({ results: [{ title: "A review", url: "https://example.com/r", content: "Worth  reading\nfor managers.", score: 0.8 }] }));
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent = { url: String(url), auth: new Headers(init.headers).get("authorization") ?? "", body: JSON.parse(String(init.body)) };
+    return answer;
+  }) as typeof fetch;
+  try {
+    settings.connections.tavily.api_key = "tvly-test";
+    const found = await searchWeb("change your questions", 5);
+    is("the query goes to Tavily with the key, a basic search, as many as asked", [sent?.url, sent?.auth, sent?.body], [
+      "https://api.tavily.com/search",
+      "Bearer tvly-test",
+      { query: "change your questions", max_results: 5, search_depth: "basic" },
+    ]);
+    is("and each result is a title, its address and a line from it", found, [{ title: "A review", url: "https://example.com/r", snippet: "Worth reading for managers." }]);
+    answer = new Response(JSON.stringify({ detail: { error: "This request exceeds your plan's set usage limit." } }), { status: 432 });
+    const refused = await searchWeb("anything").then(() => "", (error: Error) => error.message);
+    is("a refusal is Tavily's own words", refused, "Tavily answered 432: This request exceeds your plan's set usage limit.");
+  } finally {
+    globalThis.fetch = real;
+    settings.connections.tavily.api_key = was;
+  }
+}

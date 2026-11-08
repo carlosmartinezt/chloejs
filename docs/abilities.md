@@ -92,8 +92,8 @@ addresses, and does not run a page's JavaScript. `webSavePictures` saves picture
 from public addresses under the same rule, for `chatSendFile` to show.
 `webSearch` searches the web and gives back results, each a
 title, a url and a line, which the model reads with `webReadPage`: it goes to
-Brave Search when `connections.brave.api_key` is set, and to DuckDuckGo when it
-is not. `web` is `true` for both; switch `webSearch` off on its own to read
+Tavily when `connections.tavily.api_key` is set, to Brave Search when
+`connections.brave.api_key` is, and to DuckDuckGo when neither is. `web` is `true` for both; switch `webSearch` off on its own to read
 pages only.
 
 ### resend

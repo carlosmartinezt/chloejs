@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { agentOf } from "#chloe/model/tool";
 
-import { brave } from "./brave.ts";
+import { searching } from "./search.ts";
 import * as searchService from "./searchService.ts";
 import * as webService from "./webService.ts";
 
@@ -76,7 +76,8 @@ export function savePictures() {
  * results, each a title, an address and a line from the page. It reads a
  * result with `readPage`.
  *
- * The query goes to Brave Search when `connections.brave.api_key` is set, and
+ * The query goes to Tavily when `connections.tavily.api_key` is set, to Brave
+ * Search when `connections.brave.api_key` is, and
  * to DuckDuckGo's results page when it is not. DuckDuckGo needs no key but can
  * refuse a machine that searches often, and then the tool says so.
  *
@@ -98,5 +99,5 @@ export function search() {
     }),
     execute: ({ query, count }) => searchService.searchWeb(query, count),
   });
-  return Object.assign(search, { title: "Search the web", needs: brave, onlyReads: true, kind: "search" as const });
+  return Object.assign(search, { title: "Search the web", needs: searching, onlyReads: true, kind: "search" as const });
 }
