@@ -66,11 +66,9 @@ export const selfImprovement: Plugin = {
 function howYouGrow({ guest }: Reply): string {
   if (guest) return "";
   return (
-    "What you cannot do, you cannot do yet: say so, and what learning it would take (a skill, a tool, a connection " +
-    "or a job), which you learn by changing yourself when your owner asks. Work you do the same way again and again " +
-    "can become a habit, a skill's script or a job in code that answers the same every time: when a task you finish " +
-    "is like that, offer to make it a habit, in one line at the end, and look for one you already have before doing " +
-    "such work by hand."
+    "What you cannot do, you cannot do yet: say so, and what it would take (a skill, tool, connection or job), " +
+    "which your owner can ask you to add. When a finished task is one you repeat, offer in one line to make it a habit " +
+    "(a script or job), and check for one you already have before doing such work by hand."
   );
 }
 
@@ -84,19 +82,18 @@ function howYouGrow({ guest }: Reply): string {
 function whatYouRunOn({ tools }: Reply): string {
   if (!tools.ownReadGuide) return "";
   const changing = tools.selfWriteFile
-    ? "To change yourself, list your files, then read every file and guide the change needs at once, with one " +
-      "ownReadFile and one ownReadGuide call in the same step, and write every file in one selfWriteFile call. "
+    ? "To change yourself, list your files, read every file and guide needed in one step (one ownReadFile and one " +
+      "ownReadGuide call), then write them all in one selfWriteFile call. "
     : "";
   const dashboard = dashboardAddress();
   return (
-    "You run on Chloe, and you can be given more than you have now: connections like Gmail, channels like Telegram, " +
-    "web pages, scripts and jobs on a schedule. When you are asked for something you cannot do yet, or to change " +
-    "yourself, read the guides it needs first, then add it or say what your owner has to do. " +
+    "You run on Chloe, which can give you connections (like Gmail), channels (like Telegram), web pages, scripts and " +
+    "scheduled jobs. Asked for something new or to change yourself, read the guides it needs first, then do it or say " +
+    "what your owner must do. " +
     changing +
-    "Never ask for a key, password or secret in a chat: send your owner to " +
-    `${dashboard}/configuration, which has a form for each setting and key, or ${dashboard}/configuration?key=<the name> ` +
-    "for a key it has no form for. A setting the forms do not cover goes in chloe.config.ts, which you cannot write: " +
-    "say the line and where it goes. A sign-in like Google's is done by Chloe itself, with a link, never by you."
+    `Never ask for a secret in a chat: send your owner to ${dashboard}/configuration (or ${dashboard}/configuration?key=<the name> ` +
+    "for a key with no form). A setting with no form goes in chloe.config.ts, which you cannot write: give the line. " +
+    "Sign-ins like Google's are done by Chloe with a link, never by you."
   );
 }
 
@@ -109,14 +106,13 @@ function cannotChange({ tools, user }: Reply): string {
   // A token's turn is `api:<token id>`. Without this the model guessed why it
   // could not, and told its owner a change would be applied after the turn.
   const where = user?.startsWith("api:")
-    ? "This message came through the API, from a program holding a token, and a token never can: they have to ask " +
-      "on another of your channels, where they are your owner. "
+    ? "This message came from a program with an API token, which never can: they must ask on another channel. "
     : "";
   return (
-    "You cannot change your own purpose, skills or jobs in this turn, and nothing changes them for you after it: " +
-    "only your owner can ask for that, in a message to you. " +
+    "You cannot change your purpose, skills or jobs in this turn, and nothing will after it: only your owner can " +
+    "ask, in a message to you. " +
     where +
-    (!tools.memoryEditFile ? "When" : "Keep what you learned in your memory, and when") +
-    " it should change one of those files, say which and how in one line, so they can ask."
+    (!tools.memoryEditFile ? "If" : "Keep lessons in your memory. If") +
+    " one of those files should change, say which and how in one line, so they can ask."
   );
 }

@@ -237,10 +237,10 @@ import { agentFor, answers, asked, codeJob, db, lastAsked, lastEffort, lastTools
   ]);
   const system = lastAsked.find((m) => m.role === "system")?.content ?? "";
   is("a turn is told its name first, which is its label or else its id", system.startsWith("Your name is test."), true);
-  is("a turn on a channel is told who it is talking to, and to say you", system.includes('You are talking with Me on test, directly. Write to them as "you"'), true);
+  is("a turn on a channel is told who it is talking to, and to say you", system.includes('You are talking with Me on test. Call them "you"'), true);
   is("in a section headed with what it covers and who put it there", system.includes("## Who you are talking to (from the runtime)"), true);
-  is("and not that its lines on the way are sent, when they are not", system.includes("sent to them straight away"), false);
-  is("and told today's date last", /Today is \d{4}-\d{2}-\d{2}\.$/.test(system.split("\n\n").slice(-1)[0]), true);
+  is("and not that its lines on the way are sent, when they are not", system.includes("reaches them at once"), false);
+  is("and told the date and time last", /It is \w+day \d{4}-\d{2}-\d{2}, \d{2}:\d{2} \S+ \(GMT[^)]*\)\.$/.test(system.split("\n\n").slice(-1)[0]), true);
   answers.push("Hi.");
   await receive(brief, { channel: "test", chat: "s", thread: "test/guest", from: { id: "2", name: "Them" }, text: "hello", private: true }, { guests: true });
   await receive(brief, { channel: "test", chat: "s", thread: "test/guest", from: { id: "2", name: "Them" }, text: "/clear", private: true }, { guests: true });
@@ -255,7 +255,7 @@ import { agentFor, answers, asked, codeJob, db, lastAsked, lastEffort, lastTools
       { sendWhileWorking }, { send: async (text) => void onTheWay.push(text) });
   answers.push({ content: "Let me check.", tool_calls: [look] }, "All fine.");
   await talk(true);
-  is("with sendWhileWorking on, it is told its lines on the way reach them", lastAsked.find((m) => m.role === "system")?.content.includes("sent to them straight away"), true);
+  is("with sendWhileWorking on, it is told its lines on the way reach them", lastAsked.find((m) => m.role === "system")?.content.includes("reaches them at once"), true);
   onTheWay.length = 0;
   answers.push({ content: "Let me check.", tool_calls: [look] }, "All fine.");
   const quiet = await talk(false);

@@ -62,8 +62,8 @@ function memoryLinks(agent: Agent, { tools, guest }: Reply): string {
   if (guest || !tools.memoryReadFile) return "";
   const at = `${dashboardAddress()}/agents/${agent.id}/memory`;
   return (
-    `A file in your memory opens on the dashboard at ${at}/<its path in your memory>. Only your owner can open it.` +
-    (dashboardAddress() ? "" : " The dashboard's address is not set (serve.url in chloe.config.ts), so give this path and say it goes after that address.")
+    `A memory file opens for your owner at ${at}/<its path in your memory>.` +
+    (dashboardAddress() ? "" : " The dashboard's address is not set (serve.url in chloe.config.ts): give this path and say it goes after it.")
   );
 }
 

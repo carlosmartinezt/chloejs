@@ -76,18 +76,10 @@ user token, which reads what the person who installed the app can read:
    Slack MCP server access".
 3. Put the token in `.env` from the dashboard's Configuration page
    (`/configuration?key=CHLOE_AGENTS_<ID>_SLACK_USER_TOKEN`).
-4. Add the connection to the agent:
-
-```ts
-connections: [
-  mcpConnection({
-    name: "slack",
-    url: "https://mcp.slack.com/mcp",
-    token: process.env.CHLOE_AGENTS_<ID>_SLACK_USER_TOKEN,
-    does: "Reads and searches the Slack workspace.",
-  }),
-],
-```
+4. Import `mcpConnection` from `@chloejs/core/connections` and add one to
+   the agent's `connections`. Set `name` to `"slack"`, `url` to
+   `"https://mcp.slack.com/mcp"`, `token` to the environment variable from
+   step 3, and `does` to `"Reads and searches the Slack workspace."`.
 
 With only read scopes, Slack refuses its tools that send; list the read ones
 in `tools` to keep them out of the agent's list.

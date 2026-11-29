@@ -45,7 +45,8 @@ const day = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", {
 const EVERY = 20_000;
 
 export function App() {
-  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [loadedAgents, setAgents] = useState<AgentSummary[] | null>(null);
+  const agents = loadedAgents ?? [];
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [parked, setParked] = useState<ParkedRun[]>([]);
   const [running, setRunning] = useState<string[]>([]);
@@ -330,8 +331,10 @@ export function App() {
         <Memory agents={agents} agent={view.agent} path={view.path} owner={owner} />
       ) : !railed ? (
         <main className="pane front">
-          {view.at === "home" && (
-            <Home agents={agents} runs={runs} parked={parked} running={running} owner={owner} refresh={refresh} />
+          {view.at === "home" && !only && (
+            serves.agents && loadedAgents === null
+              ? !trouble && <p className="dim" role="status">Loading agents</p>
+              : <Home agents={agents} runs={runs} parked={parked} running={running} owner={owner} refresh={refresh} />
           )}
           {view.at === "tokens" && <Tokens />}
           {view.at === "people" && <People agents={agents} />}

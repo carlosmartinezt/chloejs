@@ -240,7 +240,7 @@ import { agentFor, answers, asked, codeJob, db, lastAsked, lastTools, row } from
   answers.push("Hi.");
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   await turn(vouched.pass, "what day is it?", {}, "Pacific/Kiritimati");
-  is("the model is told their date, not the server's", lastAsked.find((one) => one.role === "system")?.content.includes(`Today is ${date}.`), true);
+  is("the model is told their date, not the server's", lastAsked.find((one) => one.role === "system")?.content.includes(`${date}, `), true);
 
   // A visitor's turn may keep a note on them, and the runtime says who they are.
   let noted = "";

@@ -35,7 +35,7 @@ import { agentFor, answers, codeJob, lastAsked } from "#chloe/ops/test/shared";
   await turn({ agent, prompt: "improve yourself", source: "schedule", job: "nightly" });
   is(
     "an agent that may change itself is told in a turn that cannot who can ask, and to keep the lesson",
-    told().includes("## Changing yourself (from the self-improvement plugin)") && told().includes("Keep what you learned in your memory"),
+    told().includes("## Changing yourself (from the self-improvement plugin)") && told().includes("Keep lessons in your memory"),
     true,
   );
   is("and that what it cannot do is not yet, and repeated work can be a habit", told().includes("you cannot do yet") && told().includes("make it a habit"), true);

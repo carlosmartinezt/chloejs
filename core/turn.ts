@@ -354,7 +354,7 @@ async function answer({ agent, prompt, asked, attachments, model, thread, source
   const tools = toolsFor(agent, without, { fromOwner, mayChangeAgent, sendFile, guest, chat: Boolean(thread) });
   const overviews = await overviewsOf(tools);
   const messages: Message[] = [
-    { role: "system", content: systemPrompt(agent, talkingTo && { name: talkingTo, source, asYouGo: Boolean(said) }, overviews, await pluginWords(agent, { tools, guest: Boolean(guest), user }), todayIn(zoneFor(timeZone, agent, job)), Boolean(guest)) },
+    { role: "system", content: systemPrompt(agent, talkingTo && { name: talkingTo, source, asYouGo: Boolean(said) }, overviews, await pluginWords(agent, { tools, guest: Boolean(guest), user }), nowIn(zoneFor(timeZone, agent, job)), Boolean(guest)) },
     ...(thread ? recall(thread, { ...shown(history), tools: true }) : []),
     { role: "user", content: prompt, attachments },
   ];
@@ -1130,8 +1130,8 @@ function talkingWith({ name, source, asYouGo }: { name: string; source: string; 
     about: "Who you are talking to",
     from: "the runtime",
     text:
-      `You are talking with ${name} on ${source}, directly. Write to them as "you", never by name or in the third person.` +
-      (asYouGo ? " What you write before calling a tool is sent to them straight away, so write that to them too." : ""),
+      `You are talking with ${name} on ${source}. Call them "you", never by name.` +
+      (asYouGo ? " Text you write before a tool call reaches them at once." : ""),
   };
 }
 
@@ -1144,16 +1144,15 @@ function peopleSection(agent: Agent): Section | undefined {
   const invited = peopleOn(agent.id);
   if (!invited.length) return undefined;
   const { ownerName, ownerEmail } = settings;
-  const owner = `- ${ownerName || "Your owner"}, who owns you${ownerEmail ? `: ${ownerEmail}` : ""}`;
+  const owner = `- ${ownerName || "Your owner"}, your owner${ownerEmail ? `: ${ownerEmail}` : ""}`;
   return {
     about: "The people you work with",
     from: "the runtime",
     text: [
-      "You work with these people, and each message says which of them it is from:",
+      "Each message says which of these people it is from:",
       owner,
-      ...invited.map((one) => `- ${one.name || one.email}, invited by your owner: ${one.email}`),
-      "An account somebody signs in to, like their mail or calendar, is reached only for the person you are talking with, " +
-        "and never for another of them. Your owner can view what the others say to you, so never promise anything is kept from them.",
+      ...invited.map((one) => `- ${one.name || one.email}, invited: ${one.email}`),
+      "Use someone's mail or calendar only for that person. Your owner can read every conversation, so never promise secrecy.",
     ].join("\n"),
   };
 }
@@ -1172,11 +1171,9 @@ function howShown(source: string): Section | undefined {
     about: "How your reply is shown",
     from: "the runtime",
     text:
-      "Your reply is shown as markdown. Writing they will copy and use somewhere else, like a song, a poem, an email or a message to send, " +
-      "goes inside a fenced block marked `writing`, which shows as a card with a copy button. Anything you say about it goes outside the block. " +
-      "A picture from another site written as a markdown image is not loaded: it shows as a link. To show one, save it and send it as a file. " +
-      "You can attach files here: chatSendFile sends one, and it shows inside your reply. A file reaches them only that way, " +
-      "so never say you cannot attach it, and never write a link to a path on your machine.",
+      "Replies are markdown. Put text they will copy (an email, a message, a poem) in a fenced block marked `writing`, " +
+      "shown with a copy button, and comments outside it. Images from other sites show only as links: save one and send it. " +
+      "chatSendFile attaches a file to your reply. Never say you cannot attach one, and never link to a path on your machine.",
   };
 }
 
@@ -1187,7 +1184,7 @@ function skillsOf(agent: Agent): Section | undefined {
     about: "Your skills",
     from: "the runtime",
     text:
-      "Read one's file with ownReadFile before doing the thing it covers. They are in your own folder, not your memory.\n\n" +
+      "Before doing what a skill covers, read its file with ownReadFile (in your folder, not your memory).\n\n" +
       agent.skills.map((s) => `- **${s.name}** (${s.file}): ${s.description}`).join("\n"),
   };
 }
@@ -1218,20 +1215,32 @@ function zoneOf(said: string | undefined): string | undefined {
 }
 
 /**
- * Which timezone's date the model is told: the writer's when the channel
+ * Which timezone's date and time the model is told: the writer's when the channel
  * carried it, else the job's, else UTC.
  */
 function zoneFor(timeZone: string | undefined, agent: Agent, job: string | undefined): string {
   return zoneOf(timeZone) ?? zoneOf(agent.jobs.find((one) => one.id === job)?.timezone) ?? "UTC";
 }
 
-/** Today's date in `zone`, as YYYY-MM-DD, with daylight saving handled through `Intl`. */
-function todayIn(zone: string): string {
-  const date = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+/**
+ * The date and time now in `zone`, with the weekday and the zone's offset, like
+ * "Wednesday 2026-11-11, 14:32 America/New_York (GMT-05:00)". Daylight saving
+ * is handled through `Intl`, and a zone it cannot read falls back to UTC.
+ */
+function nowIn(zone: string): string {
+  const at = new Date();
+  const format = (timeZone: string) => {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone, weekday: "long", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "longOffset",
+    }).formatToParts(at);
+    const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((one) => one.type === type)?.value ?? "";
+    return `${part("weekday")} ${part("year")}-${part("month")}-${part("day")}, ${part("hour")}:${part("minute")} ${timeZone} (${part("timeZoneName")})`;
+  };
   try {
-    return new Intl.DateTimeFormat("en-CA", { ...date, timeZone: zone }).format(new Date());
+    return format(zone);
   } catch {
-    return new Intl.DateTimeFormat("en-CA", { ...date, timeZone: "UTC" }).format(new Date());
+    return format("UTC");
   }
 }
 
@@ -1289,7 +1298,7 @@ export function dashboardAddress(): string {
 export async function ownerPrompt(agent: Agent, purpose = agent.purpose, timeZone?: string): Promise<string> {
   const tools = toolsFor(agent, [], { fromOwner: true, mayChangeAgent: true, chat: true });
   const words = await pluginWords(agent, { tools, guest: false });
-  return systemPrompt({ ...agent, purpose }, { name: "your owner", source: DASHBOARD, asYouGo: true }, await overviewsOf(tools), words, todayIn(zoneFor(timeZone, agent, undefined)));
+  return systemPrompt({ ...agent, purpose }, { name: "your owner", source: DASHBOARD, asYouGo: true }, await overviewsOf(tools), words, nowIn(zoneFor(timeZone, agent, undefined)));
 }
 
 /** Where the System Prompt page says the owner is writing from. */
@@ -1300,11 +1309,11 @@ export const PURPOSE_HERE = "<Purpose goes here>";
 
 /**
  * The words one reply starts with: the agent's name and its purpose, then
- * sections that each say who put them there, then today's date in the writer's
- * timezone. `plugins` are the plugin sections; the overviews of its tools stand
+ * sections that each say who put them there, then the date and time in the
+ * writer's timezone. `plugins` are the plugin sections; the overviews of its tools stand
  * between them and its skills, self-headed as each one is.
  */
-function systemPrompt(agent: Agent, person: { name: string; source: string; asYouGo: boolean } | "" | undefined, overviews: string, plugins: Section[], today: string, guest = false): string {
+function systemPrompt(agent: Agent, person: { name: string; source: string; asYouGo: boolean } | "" | undefined, overviews: string, plugins: Section[], now: string, guest = false): string {
   // Without its own name, the only name a model is shown is Chloe's, and it answers to that.
   const parts = [`Your name is ${agent.name ?? agent.id}.`, agent.purpose];
   if (person) {
@@ -1319,7 +1328,7 @@ function systemPrompt(agent: Agent, person: { name: string; source: string; asYo
   if (overviews) parts.push(overviews);
   const skills = skillsOf(agent);
   if (skills) parts.push(said(skills));
-  parts.push(`Today is ${today}.`);
+  parts.push(`It is ${now}.`);
   return parts.join("\n\n");
 }
 

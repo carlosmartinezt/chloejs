@@ -44,7 +44,7 @@ export function folderTools({ paths, about }: { paths: string[]; about?: string 
         );
         return (
           `## The folders you may read: ${what}\n\n` +
-          "Two levels down, without the files. List one for what is inside it, and never guess at a path that is not here.\n\n" +
+          "Two levels deep, folders only. List one to see inside. Never guess a path.\n\n" +
           "```\n" + trees.join("\n") + "\n```"
         );
       },

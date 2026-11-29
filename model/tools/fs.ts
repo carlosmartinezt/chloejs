@@ -49,8 +49,7 @@ export function listFiles({ root, what }: Folder) {
     if (!tree.length) return "";
     return (
       `## The folders in ${what}\n\n` +
-      `Two levels down, without the files. These are the only folders there are at those levels: ` +
-      `list one for what is inside it, and never guess at a path that is not here.\n\n` +
+      `Two levels deep, folders only, and only these exist. List one to see inside. Never guess a path.\n\n` +
       "```\n" + tree.join("\n") + "\n```"
     );
   };
