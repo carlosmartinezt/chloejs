@@ -23,6 +23,7 @@ ${bold("Every day")}${dim("  (these talk to a running chloe, so leave npx chloe 
   npx chloe agent <id>           talk to that one
   npx chloe agent <id> "..."     ask it one thing and stop
   npx chloe agent <id> <job>     run one of its jobs now, step by step
+  npx chloe mcp [agent]          stdio MCP bridge for coding CLIs (Claude, Codex, Gemini)
   npx chloe evals <id>           score that agent's prompts
 
 ${bold("Looking after it")}
@@ -36,7 +37,7 @@ ${bold("Looking after it")}
 Run it from the folder with chloe.config.ts in it, which setup writes.
 `;
 
-const WORDS = ["setup", "account", "link", "agent", "evals", "install", "tokens"];
+const WORDS = ["setup", "account", "link", "agent", "mcp", "evals", "install", "tokens"];
 
 const word = process.argv[2];
 
@@ -50,6 +51,12 @@ if (word && word !== "--remote" && !WORDS.includes(word)) {
   process.exit(1);
 }
 
+// `mcp` talks to a running chloe over HTTP and works from any project directory,
+// even when there is no chloe.config.ts in or above cwd.
+if (word === "mcp") {
+  process.argv.splice(2, 1);
+  await import("#chloe/ops/mcp");
+} else {
 // Whether there is a chloe.config.ts here at all. Setup is the one word that
 // runs without one, because writing one is what it does.
 const { findConfig, NO_CONFIG } = await import("#chloe/core/find");
@@ -85,4 +92,5 @@ if (word === "setup") {
 } else {
   process.argv.splice(2, 1);
   await import(`#chloe/ops/${word}`);
+}
 }

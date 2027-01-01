@@ -7,7 +7,8 @@ import { mkdir, readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { dirname, join, relative } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getCallSites } from "node:util";
 
@@ -20,6 +21,7 @@ import { declareSettings, settings as configured, type DeclaredSettings } from "
 import { includedIn, isPrompt, readPrompt, settingsAndBody, type Prompt } from "#chloe/core/markdown";
 import { parse } from "#chloe/timer/cron";
 import type { JobConfig } from "./job.ts";
+import { loadWorkflowJobs, type WorkflowSource } from "./workflows.ts";
 import { nameOf, type SdkModel } from "#chloe/model/key";
 import { EFFORTS, type Effort } from "#chloe/model/model";
 import { cannotRun, type Tools } from "#chloe/model/tool";
@@ -185,6 +187,13 @@ export interface AgentConfig {
    * prompt. A job that is not in this list never runs. Default: none.
    */
   jobs?: (JobConfig<any, any, any> | MarkdownJob)[];
+  /**
+   * External `agent-workflow-spec` workflow directories to mount onto this
+   * agent as scheduled/runnable Chloe jobs (e.g. `["/home/carlos/workspace/automations-at-home/workflows"]`).
+   * Source repos stay where they live; run artifacts and traces default to
+   * `STATE/workflows/<agentId>`. Default: none.
+   */
+  workflows?: WorkflowSource[];
   /**
    * The ways people and other systems reach the agent, each under its own
    * name and made by its function, like `{ telegram: telegramChannel({
@@ -487,6 +496,8 @@ export interface Skill {
   file: string;
   /** For a skill that is a folder, its path inside the agent's folder, like `skills/fill-pdfs`. */
   folder?: string;
+  /** Absolute path on disk when loaded from a shared `settings.skills` folder. */
+  source?: string;
 }
 
 /**
@@ -868,7 +879,7 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
   if (!model) throw new Error(`${where} does not say which model, and model.defaultModel in settings names none.`);
   if (!definition.purpose) throw new Error(`${where} has no purpose. Add purpose: prompt("purpose.md").`);
 
-  const { tools, without, jobs, channels, connections, run, ask, ...rest } = definition;
+  const { tools, without, jobs, workflows, channels, connections, run, ask, ...rest } = definition;
   // Worked out once, here, so the site, the memory tool and a job's
   // work.memory all mean the same folder without any of them saying it again.
   const memory = {
@@ -888,6 +899,20 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
   const home = { id, folder, memory };
   const bound = channelsOf(channels, where);
   const brought = Object.fromEntries(bound.flatMap((one) => (one.brings ? [[`channel ${one.name}`, one.brings]] : [])));
+  const workflowLoaded = (
+    await Promise.all(
+      (workflows ?? []).map((source) =>
+        loadWorkflowJobs(source, {
+          agentId: id,
+          baseDir: folder,
+          expandPath: (raw) => {
+            const expanded = raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw;
+            return isAbsolute(expanded) ? expanded : resolve(folder, expanded);
+          },
+        }),
+      ),
+    )
+  ).flat();
   const agent: Agent = {
     ...rest,
     model,
@@ -900,8 +925,8 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
       ...(jobs ?? []).flatMap((one) => includedIn((one as { markdown?: unknown }).markdown, folder)),
     ],
     ...withTools({ ...(await connectionTools(connections ?? [], where)), ...brought }, abilityTools(definition.abilities, home, where), tools ?? {}, without, where),
-    skills: await skillsIn(`${folder}/skills`),
-    jobs: await channelJobs(id, folder, await jobsOf(id, folder, jobs ?? []), bound),
+    skills: await allSkillsFor(folder),
+    jobs: await channelJobs(id, folder, await jobsOf(id, folder, [...(jobs ?? []), ...workflowLoaded]), bound),
     channels: bound,
     connections: connections ?? [],
   };
@@ -1003,12 +1028,18 @@ function toolsOf(tools: Tools, where: string): Tools {
   return tools;
 }
 
+/** Expands a leading `~` and resolves relative paths against `ROOT`. */
+export function expandUserPath(raw: string): string {
+  const expanded = raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw;
+  return isAbsolute(expanded) ? expanded : resolve(ROOT, expanded);
+}
+
 /**
- * The skills in an agent's `skills/` folder: each `<name>.md`, and each
- * `<name>/SKILL.md`. A folder without a `SKILL.md` is not a skill. Throws when
- * two skills have one name.
+ * The skills in a folder: each `<name>.md`, and each `<name>/SKILL.md`.
+ * A folder without a `SKILL.md` is not a skill. Throws when two skills in the
+ * same folder have one name.
  */
-export async function skillsIn(dir: string): Promise<Skill[]> {
+export async function skillsIn(dir: string, shared = false): Promise<Skill[]> {
   const names = (await readdir(dir).catch(() => [] as string[])).filter((one) => !one.startsWith(".")).sort();
   const skills: Skill[] = [];
   for (const name of names) {
@@ -1024,12 +1055,30 @@ export async function skillsIn(dir: string): Promise<Skill[]> {
       body,
       file: `skills/${file}`,
       ...(folder && { folder: `skills/${name}` }),
+      ...(shared && { source: join(dir, file) }),
     };
     const twin = skills.find((one) => one.name === skill.name);
     if (twin) throw new Error(`Two skills are called ${skill.name}: ${twin.file} and ${skill.file}.`);
     skills.push(skill);
   }
   return skills;
+}
+
+/** The agent's own skills, plus any shared skills in `settings.skills` whose names are not overridden. */
+async function allSkillsFor(agentFolder: string): Promise<Skill[]> {
+  const own = await skillsIn(`${agentFolder}/skills`);
+  const seen = new Set(own.map((one) => one.name));
+  const merged = [...own];
+  for (const raw of configured.skills ?? []) {
+    if (!raw?.trim()) continue;
+    const dir = expandUserPath(raw.trim());
+    for (const skill of await skillsIn(dir, true)) {
+      if (seen.has(skill.name)) continue;
+      seen.add(skill.name);
+      merged.push(skill);
+    }
+  }
+  return merged;
 }
 
 /**

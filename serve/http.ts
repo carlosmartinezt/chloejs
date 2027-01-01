@@ -94,6 +94,7 @@ import { PLUGINS } from "#chloe/plugins/index";
 import { providers } from "#chloe/services/emailService";
 import { servePage } from "./page.ts";
 import { makeAgent } from "./newAgent.ts";
+import { handleMcp } from "./mcp.ts";
 import { receive } from "#chloe/channels/shared";
 import { answer, checkArgs, parkedRuns } from "#chloe/core/steps";
 import { canCarryOn, carryOnReply, replyGoing, stopReply, stopped } from "#chloe/core/turn";
@@ -1331,6 +1332,104 @@ const routes: Route[] = [
   },
   {
     method: "POST",
+    path: "/api/agents/:id/mcp",
+    does: "MCP server (Streamable HTTP, JSON-RPC 2.0) for that agent: exposes its connections, tools, centralized skills, and runnable jobs to external coding CLIs. Optional ?tools=a,b filter.",
+    takes: '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}',
+    token: true,
+    needsApiChannel: true,
+    handle: async ({ request, response, context, params, url }) => {
+      const agent = context.agent(params.id);
+      const message = await body(request, z.unknown());
+      const filter = url.searchParams
+        .get("tools")
+        ?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const controller = new AbortController();
+      request.on("close", () => controller.abort());
+      const result = await handleMcp(agent, message, {
+        tools: filter?.length ? filter : undefined,
+        runJob: (a, j, args) => context.clock.fire(a, j, args, "mcp"),
+        signal: controller.signal,
+      });
+      if (result === null) {
+        response.writeHead(202).end();
+        return;
+      }
+      json(response, result);
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/agents/:id/mcp",
+    does: "Stateless Streamable HTTP MCP endpoint rejects GET with 405 Method Not Allowed (use POST).",
+    token: true,
+    needsApiChannel: true,
+    handle: ({ response }) => {
+      response.writeHead(405, { allow: "POST", "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Use POST for MCP JSON-RPC requests." }));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/mcp",
+    does: "MCP server (Streamable HTTP, JSON-RPC 2.0): picks the token's agent, or ?agent=<id>, or the single API-enabled agent.",
+    takes: '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}',
+    token: true,
+    handle: async ({ request, response, context, url, who }) => {
+      const requested = url.searchParams.get("agent")?.trim();
+      const scoped = who?.kind === "token" ? who.token.agent : undefined;
+      if (scoped && requested && requested !== scoped) {
+        return json(response, { error: `This token is for ${scoped}, and reaches nothing else.` }, 403);
+      }
+      let agent: Agent | undefined;
+      if (scoped || requested) {
+        agent = context.agent((scoped ?? requested)!);
+      } else {
+        const candidates = [...context.agents().values()].filter((one) => (who?.kind === "token" ? onTheApi(one) : true));
+        if (candidates.length === 1) {
+          agent = candidates[0];
+        } else if (candidates.length === 0) {
+          throw new NotFound("No agent with an api channel is loaded.");
+        } else {
+          throw new BadRequest(`More than one agent is loaded (${candidates.map((one) => one.id).join(", ")}). Name one with ?agent=<id>, /api/agents/<id>/mcp, or an agent-scoped token.`);
+        }
+      }
+      if (who?.kind === "token" && !onTheApi(agent)) {
+        return json(response, { error: `${agent.id} has no api channel, so a token cannot reach it. Bind one to open it.` }, 403);
+      }
+      const message = await body(request, z.unknown());
+      const filter = url.searchParams
+        .get("tools")
+        ?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const controller = new AbortController();
+      request.on("close", () => controller.abort());
+      const result = await handleMcp(agent, message, {
+        tools: filter?.length ? filter : undefined,
+        runJob: (a, j, args) => context.clock.fire(a, j, args, "mcp"),
+        signal: controller.signal,
+      });
+      if (result === null) {
+        response.writeHead(202).end();
+        return;
+      }
+      json(response, result);
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/mcp",
+    does: "Stateless Streamable HTTP MCP endpoint rejects GET with 405 Method Not Allowed (use POST).",
+    token: true,
+    handle: ({ response }) => {
+      response.writeHead(405, { allow: "POST", "content-type": "application/json; charset=utf-8" });
+      response.end(JSON.stringify({ error: "Use POST for MCP JSON-RPC requests." }));
+    },
+  },
+  {
+    method: "POST",
     path: "/api/agents/:id/job/:job",
     does: "Run one of that agent's jobs now, rather than waiting for its cron line. Takes what that job's input shape says.",
     takes: 'whatever the job declares, as JSON or as a query string: {"text": "..."}',
@@ -2182,7 +2281,7 @@ async function api(
     if (who.kind === "token" && !route.token) {
       return json(response, { error: "A token cannot do that. That one is the account's." }, 403);
     }
-    if (who.kind === "token" && who.token.agent && params.id !== who.token.agent) {
+    if (who.kind === "token" && who.token.agent && route.path !== "/api/mcp" && params.id !== who.token.agent) {
       return json(response, { error: `This token is for ${who.token.agent}, and reaches nothing else.` }, 403);
     }
     if (who.kind === "token" && route.needsApiChannel && !onTheApi(context.agent(params.id))) {

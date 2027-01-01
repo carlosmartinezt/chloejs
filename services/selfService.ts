@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import { confine, unreachable } from "#chloe/core/confine";
 import { db } from "#chloe/core/db";
 import { ROOT } from "#chloe/core/paths";
-import type { Home } from "#chloe/load/load";
+import { settings } from "#chloe/core/settings";
+import { expandUserPath, type Home } from "#chloe/load/load";
 import { readFiles } from "./filesService.ts";
 
 // Its folder.
@@ -56,13 +57,30 @@ export async function ownFiles(agent: Home, most = 500) {
   return { files };
 }
 
-/** One file in the agent's folder. */
+/** One file in the agent's folder, or in a shared `settings.skills` folder when reading `skills/...`. */
 export async function ownFile(agent: Home, path: string) {
   const at = within(agent, path);
   if (inMemory(agent, at)) throw new Error(`${path} is in your memory: read it with memoryReadFile.`);
   const resolved = confine(agent.folder, at);
   if (existsSync(resolved) && statSync(resolved).isDirectory()) {
     throw new Error(`${path} is a folder. ownListFiles shows what is in it.`);
+  }
+  if (!existsSync(resolved) && at.startsWith("skills/")) {
+    const inside = at.slice("skills/".length);
+    for (const raw of settings.skills ?? []) {
+      if (!raw?.trim()) continue;
+      const sharedDir = expandUserPath(raw.trim());
+      if (!existsSync(sharedDir)) continue;
+      try {
+        const target = confine(sharedDir, inside);
+        if (existsSync(target) && !statSync(target).isDirectory()) {
+          const { content } = await readFiles(sharedDir, inside);
+          return { path: at, content };
+        }
+      } catch {
+        // Ignore paths that cannot resolve in this shared folder and keep checking.
+      }
+    }
   }
   const { content } = await readFiles(agent.folder, at);
   return { path: at, content };

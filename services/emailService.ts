@@ -46,6 +46,8 @@ export interface EmailSender {
    * Off by default: the body is sent as plain text, exactly as written.
    */
   markdown?: boolean;
+  /** Pre-rendered HTML body to send alongside the plain-text `body` (overrides `markdown` HTML rendering). */
+  html?: string;
 }
 
 /** One message, ready to go: the tag is already in the subject. */
@@ -107,7 +109,7 @@ export type SendingProvider = Exclude<typeof settings.email.provider, "none">;
  * Resend key, or nobody has signed in to Google).
  */
 export async function deliverEmail(
-  { from, to, tag, replyTo, markdown }: EmailSender,
+  { from, to, tag, replyTo, markdown, html }: EmailSender,
   subject: string,
   body: string,
   provider?: SendingProvider,
@@ -125,7 +127,7 @@ export async function deliverEmail(
     replyTo,
     subject: tagged,
     body: markdown ? markdownToText(body) : body,
-    html: markdown ? markdownToHtml(body) : undefined,
+    html: html ?? (markdown ? markdownToHtml(body) : undefined),
   });
   return { sent: true, id, subject: tagged };
 }

@@ -268,6 +268,13 @@ export interface Settings {
   ownerName: string;
   ownerEmail: string;
   /**
+   * Shared skill folders available to every agent and exposed over MCP, like
+   * `["~/.agents/skills"]`. Each folder holds `<name>.md` files or
+   * `<name>/SKILL.md` subfolders. An agent's own `skills/` folder overrides a
+   * shared skill of the same name. Default: `[]`.
+   */
+  skills: string[];
+  /**
    * The folder that holds the `node` program the background service runs,
    * like "/usr/local/bin". Only `npx chloe install` reads it.
    * Default: "" (the folder of the `node` found on the PATH when you run
@@ -306,6 +313,7 @@ export const DEFAULTS: Settings = {
   owner: "",
   ownerName: "",
   ownerEmail: "",
+  skills: [],
   node: "",
 };
 

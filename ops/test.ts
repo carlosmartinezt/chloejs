@@ -34,6 +34,7 @@ for (const part of [
   "services",
   "server",
   "memory-routes",
+  "hub",
   "people",
   "setup",
   "plugins",
