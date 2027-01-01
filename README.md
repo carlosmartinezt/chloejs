@@ -4,27 +4,32 @@
 
 **[chloejs.org](https://chloejs.org)**: the docs, the examples and the reference.
 
-**AI agents where your code is in charge.**
+**The shared home behind your coding agents.**
 
-Chloe runs your AI agents on your own machine. The work is plain code, and an
-LLM is asked only when a step needs judgement. Jobs run on a schedule, from a
-chat or by hand, and the jobs, the runs, the memory and the evals are files you
-can read, with any LLM.
+Claude, Codex, and Gemini work inside your code repos. Chloe holds what lives
+across all of them on your own machine: your accounts (Gmail, Calendar, Drive,
+Notion, Slack), shared skills, personal memory, chat channels, and scheduled
+routines, in one process and one SQLite file. Every coding tool you run plugs
+into Chloe over MCP, and routines run plain code (or `agent-workflow-spec`
+folders) with an LLM called only where a step needs judgement.
 
 ```sh
 npm install @chloejs/core
 npx chloe setup       # the files, a model, a free port: it asks, and checks
 npx chloe             # the agents, the cron lines, one port, and a link that opens the page
+npx chloe mcp         # stdio MCP bridge for Claude Code, Codex, and Gemini CLI
 ```
 
+- **Connect once.** Configure Gmail, Drive, Notion, Slack, skills, and memory once, then use them from any repo over MCP.
 - **Private.** Runs on your machine, in one process and one SQLite file.
-- **Visible.** Every step, its input, its answer and its cost.
+- **Visible.** Every routine step, its input, its answer, and its cost.
 - **Yours to steer.** What an agent changes is a git commit you can undo.
 
-No build step in your project, an edit to a job is live in under a second, and
+No build step in your project, an edit to a routine is live in under a second, and
 it needs Node 22.18 or newer.
 
 [Get started](https://chloejs.org/docs/start) ·
+[MCP server](https://chloejs.org/docs/mcp) ·
 [Examples](https://chloejs.org/examples) ·
 [Primitives](https://chloejs.org/docs/primitives)
 
@@ -75,7 +80,7 @@ export default defineAgent({
     calendarListEvents: calendar.listEvents({ calendars: ["primary"] }),
     webReadPage: web.readPage(),
   },
-  jobs: [morningBrief],
+  routines: [morningBrief, "/path/to/workflows"],
   channels: { telegram: telegramChannel({ allowFrom: [123456789] }) },
 });
 ```

@@ -266,6 +266,7 @@ export interface Settings {
    * Default: "" (not said).
    */
   ownerName: string;
+  /** The owner's email address, shown to invited people and used as the default sender for connected routines. Default: "" (not said). */
   ownerEmail: string;
   /**
    * Shared skill folders available to every agent and exposed over MCP, like

@@ -55,6 +55,7 @@ message saying a key is missing gives both the name and the config line.
 | `agents.<id>` | Each agent's channel tokens, under the `id` in its `agent.ts`. | [Channels](/docs/channels) |
 | `serve` | Where the port listens: `127.0.0.1:3067`. Change takes a restart. `serve.url` is the address the dashboard is opened at from elsewhere, so an agent can link to a file in its memory. | [The site](/docs/the-page) |
 | `owner` | Who a run the clock started belongs to, as `channel:who`. | [Asking a person](/docs/asking-a-person) |
+| `skills` | Shared skill folders available to every agent and exposed over MCP, like `["~/.agents/skills"]`. | [Using Chloe from coding agents (MCP)](/docs/mcp) |
 | `node` | Which node `npx chloe install` runs. Empty is whichever is on the path. | |
 
 Every setting with its default is in [the settings reference](/reference/settings),

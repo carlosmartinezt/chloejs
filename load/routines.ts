@@ -61,6 +61,7 @@ interface ExternalEnvelope {
   nextAction?: string;
 }
 
+/** The run manifest saved by an external agent-workflow-spec routine. */
 export interface ExternalManifest {
   runId: string;
   workflow: string;

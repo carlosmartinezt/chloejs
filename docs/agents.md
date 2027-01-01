@@ -21,7 +21,7 @@ tool or channel exists only because it names it.
 | `name` | the `id` | Its name: what the dashboard calls it, what it is told it is called on every turn, and the name its emails are sent under. Free to change. |
 | `model` | `model.defaultModel` in settings | The model it asks, like `"anthropic/claude-sonnet-5"`. A job or a step can name its own. See [Models](/docs/models). |
 | `tools` | none | What a model may call, keyed by the name it sees. See [Tools](/docs/tools). |
-| `jobs` | none | Its jobs: each one imported, or `markdownJob("jobs/<id>.md")` for a prompt. See [A job is a workflow](/docs/jobs). |
+| `routines` | none | Its routines: `defineRoutine(...)`, `markdownRoutine("...")`, or a path to an `agent-workflow-spec` folder (e.g. `"/path/to/workflows"`). See [A job is a workflow](/docs/jobs). |
 | `channels` | none | Where people reach it, keyed by name: `{ telegram: telegramChannel({ allowFrom: [123] }) }`. See [Channels](/docs/channels). |
 | `connections` | none | MCP servers only this agent reaches. See [Connections](/docs/connections). |
 | `abilities` | memory on, the rest off | Built-in tools to switch on. Below. |
