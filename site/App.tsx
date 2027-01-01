@@ -558,11 +558,6 @@ function Agent({
       <dl className="facts">
         <dt>identity</dt>
         <dd>{agent.identity}</dd>
-        <dt>runs in</dt>
-        <dd>
-          {agent.machine ? `a ${agent.machine} of its own` : agent.address ? "a machine of its own" : "this computer"}
-          {agent.address && <span className="dim">, at {agent.address}</span>}
-        </dd>
         <dt>model</dt>
         <dd>{owner ? <OwnModel agent={agent} /> : `${agent.model}${agent.auto ? ", on Auto" : agent.best ? ", Best available" : ""}`}</dd>
         {/* The tools its agent.ts names, and a connection's, each under where it comes from. */}

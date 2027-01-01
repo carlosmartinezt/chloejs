@@ -8,7 +8,6 @@
 // are generated from that list. A route nobody wrote down is a route nobody
 // documented, and a documented route that does not exist is worse than either.
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
@@ -94,10 +93,9 @@ import { signedInFrom } from "#chloe/core/alerts";
 import { PLUGINS } from "#chloe/plugins/index";
 import { providers } from "#chloe/services/emailService";
 import { servePage } from "./page.ts";
-import { makeAgent, places } from "./newAgent.ts";
-import { allInMachines, inMachine, framedInMachine, listsInMachines, passOn, runningInMachines, summariesInMachines, whichMachine } from "./machines.ts";
+import { makeAgent } from "./newAgent.ts";
 import { receive } from "#chloe/channels/shared";
-import { answer, checkArgs, parkedRuns, type ParkedRun } from "#chloe/core/steps";
+import { answer, checkArgs, parkedRuns } from "#chloe/core/steps";
 import { canCarryOn, carryOnReply, replyGoing, stopReply, stopped } from "#chloe/core/turn";
 
 /**
@@ -313,13 +311,6 @@ function refusedMember(route: Route, params: Record<string, string>, given: Give
   return theirs.includes(route.member) ? undefined : `You have not been given ${route.member} on ${params.id}. Its owner can allow it.`;
 }
 
-/** Runs from this copy and others as one list: each once, newest first. */
-function newestFirst<Row extends { id: string; started: string }>(rows: Row[]): Row[] {
-  const once = new Map<string, Row>();
-  for (const row of rows) if (!once.has(row.id)) once.set(row.id, row);
-  return [...once.values()].sort((a, b) => (a.started < b.started ? 1 : a.started > b.started ? -1 : 0));
-}
-
 /** A picture a guest sends on a web chat, as base64. Only the kinds every model route reads. */
 export const Picture = z.object({
   name: z.string().trim().min(1).max(200),
@@ -348,26 +339,12 @@ function onTheApi(agent: Agent): boolean {
   return hasChannel(agent, "api");
 }
 
-/**
- * What this copy runs in when it is a machine of its own (`machine.own`): a
- * container when the container's maker left its mark (podman's
- * /run/.containerenv, docker's /.dockerenv), a virtual machine when not.
- * Undefined on a shared computer. The setting is the machine plugin's, so it is
- * missing with that plugin out.
- */
-function machineKind(): "container" | "virtual machine" | undefined {
-  if (!(settings.machine as { own?: boolean }).own) return undefined;
-  return existsSync("/run/.containerenv") || existsSync("/.dockerenv") ? "container" : "virtual machine";
-}
-
 /** One agent's configuration, the same shape from the list and from its own route. */
 export function summary(agent: Agent) {
   return {
     id: agent.id,
     name: agent.name,
     identity: agent.identity,
-    /** What this copy runs in, when it is a machine of its own. */
-    machine: machineKind(),
     /** What its runs go to. */
     model: modelFor(agent),
     /** What its definition names. */
@@ -813,35 +790,26 @@ const routes: Route[] = [
   {
     method: "GET",
     path: "/api/agents",
-    does: "Every agent that is loaded, with its configuration. The owner also gets those that run in a machine of their own (workspace.sandbox in their agent.ts), as their machine says, with its address as address.",
+    does: "Every agent that is loaded, with its configuration.",
     token: true,
     member: "filtered",
-    handle: async ({ request, response, context, who }) =>
-      json(response, [
-        ...[...context.agents().values()].filter((one) => sees(who, one.id)).map((one) => summaryFor(one, who)),
-        ...(await summariesInMachines(request, who)),
-      ]),
-  },
-  {
-    method: "GET",
-    path: "/api/places",
-    does: "Where a new agent can run: this computer, and each kind of machine this copy can make, with why one cannot be used here.",
-    handle: async ({ response }) => json(response, await places()),
+    handle: ({ response, context, who }) =>
+      json(response, [...context.agents().values()].filter((one) => sees(who, one.id)).map((one) => summaryFor(one, who))),
   },
   {
     method: "POST",
     path: "/api/agents",
-    does: "Make an agent: its files and its line in chloe.config.ts, to run here, or in a machine of its own that this copy makes and shows. No model is asked. Answers once it is listed and its machine answers.",
-    takes: '{"id": "inbox", "name": "Inbox", "where": "here or a name from GET /api/places", "model": "optional, this copy\'s default model when not given"}',
+    does: "Make an agent: its files and its line in chloe.config.ts. No model is asked. Answers once it is listed.",
+    takes: '{"id": "inbox", "name": "Inbox", "model": "optional, this copy\'s default model when not given"}',
     handle: async ({ request, response, context }) => {
-      const given = await body(request, z.object({ id: z.string().trim(), name: z.string().optional(), model: z.string().optional(), where: z.string() }));
+      const given = await body(request, z.object({ id: z.string().trim(), name: z.string().optional(), model: z.string().optional() }));
       try {
-        await makeAgent(given, [...context.agents().keys(), ...allInMachines().map((one) => one.agent)]);
+        await makeAgent(given, [...context.agents().keys()]);
       } catch (error) {
         if (error instanceof NotFound || error instanceof BadRequest) throw error;
         throw new BadRequest((error as Error).message);
       }
-      json(response, { id: given.id, where: given.where });
+      json(response, { id: given.id });
     },
   },
   {
@@ -1098,10 +1066,10 @@ const routes: Route[] = [
   {
     method: "GET",
     path: "/api/runs",
-    does: "Every agent's runs, newest first. Takes ?agent= and ?limit=. Somebody invited gets only their own. The owner also gets the runs of agents that run in a machine of their own.",
+    does: "Every agent's runs, newest first. Takes ?agent= and ?limit=. Somebody invited gets only their own.",
     token: true,
     member: "filtered",
-    handle: async ({ request, response, url, who }) => {
+    handle: ({ response, url, who }) => {
       const agent = url.searchParams.get("agent");
       const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 200);
       const only = readable(who);
@@ -1115,13 +1083,10 @@ const routes: Route[] = [
             .all(...agents, memberOf(who), limit),
         );
       }
-      const here = (
-        agent
-          ? db.prepare(`select ${RUN_COLUMNS} from runs where agent = ? and ${NOT_INVITED} order by started desc limit ?`).all(agent, limit)
-          : db.prepare(`select ${RUN_COLUMNS} from runs where ${NOT_INVITED} order by started desc limit ?`).all(limit)
-      ) as { id: string; agent: string; started: string }[];
-      if (agent && !inMachine(agent)) return json(response, here);
-      json(response, newestFirst([...here, ...(await listsInMachines<{ id: string; agent: string; started: string }>(`/api/runs?limit=${limit}`, request, who, agent ?? undefined))]).slice(0, limit));
+      const here = agent
+        ? db.prepare(`select ${RUN_COLUMNS} from runs where agent = ? and ${NOT_INVITED} order by started desc limit ?`).all(agent, limit)
+        : db.prepare(`select ${RUN_COLUMNS} from runs where ${NOT_INVITED} order by started desc limit ?`).all(limit);
+      json(response, here);
     },
   },
   {
@@ -1203,24 +1168,21 @@ const routes: Route[] = [
     does: "Every job waiting on an answer. A question nobody answers is a job that never finishes.",
     token: true,
     member: "filtered",
-    handle: async ({ request, response, who }) => {
-      const here = parkedRuns().filter((one) => may(who, one.agent, "read") && (memberOf(who) !== null || !someonesRun(one.id)));
-      const seen = new Set(here.map((one) => one.id));
-      json(response, [...here, ...(await listsInMachines<ParkedRun>("/api/parked", request, who)).filter((one) => !seen.has(one.id))]);
+    handle: ({ response, who }) => {
+      json(response, parkedRuns().filter((one) => may(who, one.agent, "read") && (memberOf(who) !== null || !someonesRun(one.id))));
     },
   },
   {
     method: "GET",
     path: "/api/health",
-    does: "Which agents are loaded and which jobs are running right now, those in machines of their own included for the owner.",
+    does: "Which agents are loaded and which jobs are running right now.",
     token: true,
     member: "filtered",
-    handle: async ({ request, response, context, who }) => {
-      const there = await runningInMachines(request, who);
+    handle: ({ response, context, who }) => {
       json(response, {
         ok: true,
-        agents: [...[...context.agents().keys()].filter((one) => sees(who, one)), ...there.agents],
-        running: [...context.clock.running().filter((one) => may(who, one.split("/")[0], "read")), ...there.running],
+        agents: [...context.agents().keys()].filter((one) => sees(who, one)),
+        running: context.clock.running().filter((one) => may(who, one.split("/")[0], "read")),
       });
     },
   },
@@ -1774,8 +1736,7 @@ const routes: Route[] = [
     takes: '{"name": "what it is for", "agent": "optional, the one agent it reaches"}',
     handle: async ({ request, response, context }) => {
       const { name, agent } = await body(request, z.object({ name: z.string().trim().min(1), agent: z.string().optional() }));
-      // An agent in a machine of its own is not loaded here, and a token for it is checked here all the same.
-      if (agent && !inMachine(agent)) context.agent(agent);
+      if (agent) context.agent(agent);
       const { secret, token } = makeToken(name, agent || undefined);
       json(response, { ...token, secret });
     },
@@ -1846,8 +1807,7 @@ const routes: Route[] = [
     does: "A pass to show that memory's files in a frame, for ten minutes. See pass.ts.",
     member: "memory",
     handle: ({ request, response, context, params }) => {
-      // An agent in a machine has its frame served from here too, so the pass is this copy's.
-      const pass = makePass(inMachine(params.id)?.agent ?? context.agent(params.id).id, from(request));
+      const pass = makePass(context.agent(params.id).id, from(request));
       json(response, { pass, at: `/memory/${encodeURIComponent(pass)}` });
     },
   },
@@ -2017,14 +1977,6 @@ function match(method: string, path: string): { route: Route; params: Record<str
   }
 }
 
-/** When this copy was last asked anything over its port, for `serve.stopAfter`. */
-let lastAsked = Date.now();
-
-/** How long it has been since anything was asked over the port, in milliseconds. */
-export function quietFor(): number {
-  return Date.now() - lastAsked;
-}
-
 export function serve(options: {
   host: string;
   port: number;
@@ -2050,7 +2002,6 @@ export function serve(options: {
   };
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    lastAsked = Date.now();
     let url: URL;
     let path: string;
     try {
@@ -2166,13 +2117,10 @@ async function framed(request: IncomingMessage, response: ServerResponse, url: U
     void response.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end(text);
   if (!whose) return refuse(403, "This pass has run out. Open the file again.");
   const agent = context.agents().get(whose);
-  const there = agent ? undefined : inMachine(whose);
-  if (!agent && !there) return refuse(404, "Not here.");
+  if (!agent) return refuse(404, "Not here.");
 
   const path = rest.map(decodeURIComponent).join("/");
-  const found = agent
-    ? await memoryRaw(agent, path, from(request), `/memory/${raw}`)
-    : await framedInMachine(there!, path, request, `/memory/${raw}`);
+  const found = await memoryRaw(agent, path, from(request), `/memory/${raw}`);
   if (!found) return refuse(404, "Not here.");
 
   const here = `${overHttps(request) ? "https" : "http"}://${request.headers.host ?? "localhost"}`;
@@ -2215,25 +2163,6 @@ async function api(
   context: Context,
 ): Promise<void> {
   if (request.method === "OPTIONS") return preflight(request, response, path, context);
-
-  // An agent that runs in another copy of chloe: that copy answers. A token's
-  // call is checked here as far as this copy can (the route, and the one agent
-  // the token is for), passed on as a token's, and that copy checks the rest.
-  const there = await whichMachine(path, url);
-  if (there) {
-    const who = caller(request);
-    if (!who) return json(response, { error: "Sign in first." }, 401);
-    if (who.kind === "member") {
-      return json(response, { error: `${there.agent} runs in another copy of chloe, which nobody invited here reaches.` }, 403);
-    }
-    if (who.kind === "token") {
-      if (!match(request.method ?? "GET", path)?.route.token) return json(response, { error: "A token cannot do that. That one is the account's." }, 403);
-      if (who.token.agent && who.token.agent !== there.agent) {
-        return json(response, { error: `This token is for ${who.token.agent}, and reaches nothing else.` }, 403);
-      }
-    }
-    return passOn(request, response, there, `${path}${url.search}`, who);
-  }
 
   const found = match(request.method ?? "GET", path);
   if (!found) throw new NotFound(`No route for ${request.method} ${path}. GET /api lists them.`);

@@ -6,10 +6,6 @@ export interface AgentSummary {
   /** What to call it on the page, when that is not its id. */
   name?: string;
   identity: string;
-  /** What the copy it runs in is, when that copy is a machine of its own. */
-  machine?: "container" | "virtual machine";
-  /** The address of the machine it runs in, when it runs in one of its own. */
-  address?: string;
   /** What its runs go to now: what its definition names. */
   model: string;
   /** What its definition names. */
@@ -168,15 +164,6 @@ export interface Trial {
 
 /** Where an agent's changes are: its memory, or its own folder of purpose, skills and jobs. */
 export type Place = "memory" | "folder";
-
-/** Somewhere a new agent can run: this computer, or a kind of machine this copy makes. */
-export interface WhereToRun {
-  name: string;
-  label: string;
-  about: string;
-  /** Why it cannot be used here, or "" when it can. */
-  missing: string;
-}
 
 /** A commit a run made, as its record keeps it. */
 export interface RunCommit {

@@ -53,8 +53,7 @@ message saying a key is missing gives both the name and the config line.
 | `connections.tavily` | The Tavily key `web.search` uses first. | [Connections](/docs/connections#web-search) |
 | `connections.brave` | The Brave Search key `web.search` uses when there is no Tavily key. Without either it searches DuckDuckGo. | [Connections](/docs/connections#web-search) |
 | `agents.<id>` | Each agent's channel tokens, under the `id` in its `agent.ts`. | [Channels](/docs/channels) |
-| `serve` | Where the port listens: `127.0.0.1:3067`. Change takes a restart. `serve.url` is the address the dashboard is opened at from elsewhere, so an agent can link to a file in its memory. `serve.ownerKey` is the key a copy in a machine takes as its owner, from the copy that made it, and `serve.stopAfter` the idle minutes before a copy stops itself. | [The site](/docs/the-page), [Machines](/docs/machines#on-your-page) |
-| `machine` | Whether this chloe runs in a machine of its own, the shell user, the workspace, the hosts the shell may reach, the base image, and the keys every machine this copy makes is given. | [Machines](/docs/machines) |
+| `serve` | Where the port listens: `127.0.0.1:3067`. Change takes a restart. `serve.url` is the address the dashboard is opened at from elsewhere, so an agent can link to a file in its memory. | [The site](/docs/the-page) |
 | `owner` | Who a run the clock started belongs to, as `channel:who`. | [Asking a person](/docs/asking-a-person) |
 | `node` | Which node `npx chloe install` runs. Empty is whichever is on the path. | |
 

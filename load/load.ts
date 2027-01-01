@@ -753,12 +753,9 @@ export async function loadAll(given?: Config): Promise<Map<string, Agent>> {
     if (ids.has(one.id)) throw new Error(`chloe.config.ts lists two agents called ${one.id}.`);
     ids.add(one.id);
   }
-  const elsewhere = listed.filter((one) => PLUGINS.some((plugin) => plugin.machines?.holds(one)));
-  const here = listed.filter((one) => !elsewhere.includes(one));
-
   const folders = new Map<string, string>();
   const memories = new Map<string, string>();
-  for (const one of here) {
+  for (const one of listed) {
     folders.set(one.id, one.folder);
     memories.set(one.id, memoryFolder(one.id, one.memory));
   }
@@ -766,22 +763,8 @@ export async function loadAll(given?: Config): Promise<Map<string, Agent>> {
   setAgentDirs(folders, memories);
 
   const all = new Map<string, Agent>();
-  for (const one of here) all.set(one.id, await resolveAgent(one));
-  inMachines = elsewhere;
+  for (const one of listed) all.set(one.id, await resolveAgent(one));
   return all;
-}
-
-/** The agents the last `loadAll` left to machines of their own. */
-let inMachines: DefinedAgent[] = [];
-
-/**
- * The agents `chloe.config.ts` lists that run in a machine of their own
- * (`workspace.sandbox` in their agent.ts), as the last `loadAll` read them.
- * This copy does not run them, and `loadAll` leaves them out of what it
- * returns: their machine does.
- */
-export function agentsInMachines(): DefinedAgent[] {
-  return inMachines;
 }
 
 /**
@@ -812,13 +795,11 @@ export async function loadSettings(): Promise<void> {
 }
 
 /**
- * Returns the id of every agent `chloe.config.ts` lists: those that run here
- * in the order it lists them, then those in a machine of their own. It loads
- * every agent to find them.
+ * Returns the id of every agent `chloe.config.ts` lists, in the order it lists
+ * them. It loads every agent to find them.
  */
 export async function agentIds(): Promise<string[]> {
-  const here = await loadAll();
-  return [...here.keys(), ...agentsInMachines().map((one) => one.id)];
+  return [...(await loadAll()).keys()];
 }
 
 /** What a reload waits for: a check of an agent's new code, which may put a file back. */

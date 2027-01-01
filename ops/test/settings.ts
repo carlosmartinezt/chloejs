@@ -11,7 +11,7 @@ import { about, is } from "#chloe/ops/check";
   is("what the config says is what it says", readSettings(base).model.preferredRoute, ["gateway"]);
   is("and one key declared leaves its neighbours alone", readSettings(base).model.judgeModel, "a");
   is("a setting nobody set is empty rather than missing", readSettings({}).node, "");
-  is("the port listens on this machine only unless the config says", readSettings({}).serve, { host: "127.0.0.1", port: 3067, url: "", ownerKey: "", stopAfter: 0 });
+  is("the port listens on this machine only unless the config says", readSettings({}).serve, { host: "127.0.0.1", port: 3067, url: "" });
   let portAsText = "";
   try {
     readSettings({ serve: { port: "8080" } } as never);

@@ -72,15 +72,6 @@ export interface AgentSettings {
 }
 
 /**
- * The machine chloe runs in, when it runs in one of its own. Each field is the
- * machine plugin's, declared and given its default by it, so with that plugin
- * out this is empty and a config that sets one of them is refused, the way any
- * unknown setting is.
- */
-export interface MachineSettings {
-}
-
-/**
  * The outside services that tools and channels work through, one section
  * each, under `connections` in settings. Each is added by the plugin that
  * reaches that service.
@@ -257,27 +248,7 @@ export interface Settings {
      * Default: "" (unknown, and an agent gives the path on the dashboard).
      */
     url: string;
-    /**
-     * A key that signs a request in as the owner, sent as
-     * `Authorization: Bearer <key>`. It is for the copy of chloe that made
-     * this one's machine, and shows this copy's agent on its page: that copy
-     * writes it here. It reaches everything the owner's login does, so keep
-     * it long and in `.env`. Default: "" (none: only the login signs anybody
-     * in).
-     */
-    ownerKey: string;
-    /**
-     * Minutes with nothing to do before this copy stops itself: no request,
-     * no run going or waiting, and no job due in the next few. For a machine
-     * of its own, which the copy that made it starts again when it is asked
-     * for, so it costs nothing while it sleeps. A copy
-     * whose agents bind a channel other than api never stops, because that
-     * channel listens. Default: 0 (never).
-     */
-    stopAfter: number;
   };
-  /** The machine chloe runs in, when it runs in one of its own. The machine plugin fills in every field. */
-  machine: MachineSettings;
   /**
    * The owner of every agent's runs, written as `channel:id`, like
    * "telegram:123456789". When a job stops to ask a question or to get a tool
@@ -331,8 +302,7 @@ export const DEFAULTS: Settings = {
   connections: {
   } as Connections,
   agents: {},
-  serve: { host: "127.0.0.1", port: 3067, url: "", ownerKey: "", stopAfter: 0 },
-  machine: {} as MachineSettings,
+  serve: { host: "127.0.0.1", port: 3067, url: "" },
   owner: "",
   ownerName: "",
   ownerEmail: "",
@@ -394,7 +364,7 @@ export function nameInEnv(path: string[]): string {
  * from your config with `process.env`. "agents" means the channel tokens of
  * every agent.
  */
-export const KEYS: string[] = ["model.key", "model.keys", "agents", "serve.ownerKey"];
+export const KEYS: string[] = ["model.key", "model.keys", "agents"];
 
 /** A setting whose kind is not its default's, and what is wrong with a value given for it, or "". */
 const CHECKS: Record<string, (said: unknown) => string> = {};
