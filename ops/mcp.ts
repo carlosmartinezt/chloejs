@@ -93,7 +93,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         }
         return;
       }
-      if (text.trim()) process.stdout.write(`${text.trim()}\n`);
+      if (text.trim()) {
+        // MCP stdio transport requires one JSON-RPC message per line (no embedded newlines).
+        write(JSON.parse(text));
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (parsed.id !== undefined) {
