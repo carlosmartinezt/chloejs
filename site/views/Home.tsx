@@ -62,7 +62,7 @@ export function Home({
   const lately = runs.filter((run) => new Date(run.started).getTime() > since);
   const figures: [number, string][] = [
     [agents.length, many(agents.length, "agent")],
-    [agents.reduce((n, one) => n + one.jobs.length, 0), "jobs on a clock"],
+    [agents.reduce((n, one) => n + one.routines.length, 0), "routines"],
     [lately.length, `runs in ${DAYS} days`],
     [agents.reduce((n, one) => n + one.skills.length, 0), "skills between them"],
   ];

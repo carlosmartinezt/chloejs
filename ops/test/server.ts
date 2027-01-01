@@ -368,7 +368,7 @@ import { agentFor, asked, codeJob, row, sent, work } from "./shared.ts";
   forgetTokens();
   const { secret } = makeToken("a test");
   const start = (query: string, body?: string) =>
-    fetch(`${at}/api/agents/test/job/reading${query}`, {
+    fetch(`${at}/api/agents/test/routine/reading${query}`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
       ...(body === undefined ? {} : { body }),
@@ -381,7 +381,7 @@ import { agentFor, asked, codeJob, row, sent, work } from "./shared.ts";
   is("a JSON body does too", (await start("", '{"customer":"from a body"}')).status, 200);
   is("and wins where they overlap", (await start("?customer=query", '{"customer":"body"}')).status, 200);
   is("the body being the one that counts", (fired.at(-1)?.input as { customer: string }).customer, "body");
-  const byHand = await fetch(`${at}/api/agents/test/job/reading?customer=x`, {
+  const byHand = await fetch(`${at}/api/agents/test/routine/reading?customer=x`, {
     method: "POST",
     headers: { authorization: `Bearer ${secret}`, "x-chloe-channel": "terminal" },
   });
@@ -395,7 +395,7 @@ import { agentFor, asked, codeJob, row, sent, work } from "./shared.ts";
   is("with the reason", ((await wrong.json()) as { error: string }).error.includes("customer"), true);
   is("and nothing was started", fired.length, 3);
 
-  is("a job that agent does not have is still a 404", (await start("").then(() => fetch(`${at}/api/agents/test/job/nope`, { method: "POST", headers: { authorization: `Bearer ${secret}` } }))).status, 404);
+  is("a routine that agent does not have is still a 404", (await start("").then(() => fetch(`${at}/api/agents/test/routine/nope`, { method: "POST", headers: { authorization: `Bearer ${secret}` } }))).status, 404);
   const trial = await fetch(`${at}/api/agents/test/trial/reading?customer=x`, { method: "POST", headers: { authorization: `Bearer ${secret}` } });
   is("a token may not start a trial: that is the account's", [trial.status === 401 || trial.status === 403, fired.length], [true, 3]);
 

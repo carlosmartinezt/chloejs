@@ -323,8 +323,8 @@ describe("somebody invited, on the page", () => {
   test("sees only the pages they were given", () => {
     ok(allowed(given, { at: "chat", agent: "cc" }));
     ok(!allowed(given, { at: "chat", agent: "tempo" }));
-    ok(allowed(given, { at: "jobs", agent: "tempo" }));
-    ok(!allowed(given, { at: "jobs", agent: "cc" }));
+    ok(allowed(given, { at: "routines", agent: "tempo" }));
+    ok(!allowed(given, { at: "routines", agent: "cc" }));
     ok(allowed(given, { at: "log", agent: "tempo" }) && allowed(given, { at: "log" }));
     ok(!allowed({ cc: ["chat"] }, { at: "log" }));
     for (const view of [{ at: "home" }, { at: "agent", agent: "cc" }, { at: "memory", agent: "cc" }, { at: "people" }, { at: "tokens" }, { at: "account" }, { at: "configuration" }, { at: "appearance" }] as const) {
@@ -334,8 +334,8 @@ describe("somebody invited, on the page", () => {
 
   test("lands on a chat, on the agent they were on when they may", () => {
     deepStrictEqual(landing(given, ["cc", "tempo"]), { at: "chat", agent: "cc" });
-    deepStrictEqual(landing(given, ["cc", "tempo"], "tempo"), { at: "jobs", agent: "tempo" });
-    deepStrictEqual(landing({ tempo: ["read"] }, ["tempo"]), { at: "jobs", agent: "tempo" });
+    deepStrictEqual(landing(given, ["cc", "tempo"], "tempo"), { at: "routines", agent: "tempo" });
+    deepStrictEqual(landing({ tempo: ["read"] }, ["tempo"]), { at: "routines", agent: "tempo" });
     strictEqual(landing({}, []), null);
   });
 });
@@ -490,7 +490,7 @@ describe("a connection, and what it is missing", () => {
 });
 
 describe("things to ask under an empty chat box", () => {
-  const plain = { id: "a", identity: "", model: "", declaredModel: "", chosen: [], channels: [], api: false, memory: "", tools: [], toolsFrom: {}, skills: [], jobs: [] };
+  const plain = { id: "a", identity: "", model: "", declaredModel: "", chosen: [], channels: [], api: false, memory: "", tools: [], toolsFrom: {}, skills: [], routines: [] };
   test("an agent with nothing turned on gets the one that fits any agent", () => {
     deepStrictEqual(ideasFor(plain), ["What can you do?"]);
   });

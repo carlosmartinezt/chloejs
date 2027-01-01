@@ -218,7 +218,7 @@ export const api = {
   models: (agent: string) => call<{ model: string; route: string }[]>(`/models?agent=${encodeURIComponent(agent)}`),
   /** Changes the model in the agent's agent.ts, and whether it is on Auto or Best available. */
   ownModel: (agent: string, change: { model?: string; auto?: boolean; best?: boolean }) => call<AgentSummary>(`/agents/${agent}/own-model`, change),
-  /** Picks a model for "agent", "job:<id>" or "chat:<thread>". An empty model takes the pick back. */
+  /** Picks a model for "routine:<id>" or "chat:<thread>". An empty model takes the pick back. */
   pickModel: (agent: string, scope: string, model: string) => call<AgentSummary>(`/agents/${agent}/model`, { scope, model }),
   health: () => call<{ agents: string[]; running: string[] }>("/health"),
   runs: (limit = 60, agent?: string) =>
@@ -230,9 +230,9 @@ export const api = {
   answer: (id: string, text: string) => call<unknown>(`/runs/${id}/answer`, { text }),
   /** Pick up a job's prompt the service stopped in the middle of, in the same run. */
   carryOn: (id: string) => call<{ carrying: string }>(`/runs/${id}/carry-on`, {}),
-  fire: (agent: string, job: string) => call<unknown>(`/agents/${agent}/job/${job}`, {}),
-  /** Runs a job as a trial and answers when it ends, with what it held back. */
-  tryOut: (agent: string, job: string) => call<Trial>(`/agents/${agent}/trial/${job}`, {}),
+  fire: (agent: string, routine: string) => call<unknown>(`/agents/${agent}/routine/${routine}`, {}),
+  /** Runs a routine as a trial and answers when it ends, with what it held back. */
+  tryOut: (agent: string, routine: string) => call<Trial>(`/agents/${agent}/trial/${routine}`, {}),
   files: (agent: string) => call<Entry[]>(`/agents/${agent}/files`),
   /** `path` is the file the words are in, when they are in one and not written into the agent's definition. */
   purpose: (agent: string) => call<{ text: string; path?: string }>(`/agents/${agent}/purpose`),

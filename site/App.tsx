@@ -25,7 +25,7 @@ import { Purpose } from "./views/Purpose.tsx";
 import { SystemPrompt } from "./views/SystemPrompt.tsx";
 import { Invitation } from "./views/Invitation.tsx";
 import { NewPassword } from "./views/NewPassword.tsx";
-import { Jobs } from "./views/Jobs.tsx";
+import { Routines } from "./views/Routines.tsx";
 import { Skills } from "./views/Skills.tsx";
 import { Abilities } from "./views/Abilities.tsx";
 import { Tools } from "./views/Tools.tsx";
@@ -174,7 +174,7 @@ export function App() {
   /** The agents somebody invited may reach `what` on. The owner, every one. */
   const reach = (what: (agent: string) => boolean) => agents.filter((one) => what(one.id));
   const chats = reach((agent) => !given || may(given, agent, "chat"));
-  const jobs = reach((agent) => !given || allowed(given, { at: "jobs", agent }));
+  const routines = reach((agent) => !given || allowed(given, { at: "routines", agent }));
   const reads = !given || allowed(given, { at: "log" });
   // Viewing as somebody is their chat: a memory's file opens with a pass, which is a write.
   const viewing = me && !me.owner && me.viewing ? me : null;
@@ -196,8 +196,8 @@ export function App() {
   if (view.at === "password") return <NewPassword code={view.code} />;
   if (!serves || !me) return null;
 
-  const jobsOf = (agent: string) => (
-    <Jobs
+  const routinesOf = (agent: string) => (
+    <Routines
       agent={agents.find((one) => one.id === agent)}
       id={agent}
       running={running}
@@ -247,7 +247,7 @@ export function App() {
             more={[
               ...(!given ? [{ label: "Config", icon: <Icons.Settings />, run: () => go(lastOf("agent", agents, view)) }] : []),
               ...(memories[0] ? [{ label: "Memory", icon: <Icons.Memory />, run: () => go(lastOf("memory", memories, view)) }] : []),
-              ...(given && jobs[0] ? [{ label: "Jobs", icon: <Icons.Clock />, run: () => go(lastOf("jobs", jobs, view)) }] : []),
+              ...(given && routines[0] ? [{ label: "Routines", icon: <Icons.Clock />, run: () => go(lastOf("routines", routines, view)) }] : []),
               ...(reads ? [{ label: "Log", icon: <Icons.Log />, run: () => go(logOf) }] : []),
               { label: "Reload", icon: <Icons.Reload />, run: () => window.location.reload() },
               "line" as Choice,
@@ -297,9 +297,9 @@ export function App() {
               Memory
             </Link>
           )}
-          {given && jobs[0] && (
-            <Link to={lastOf("jobs", jobs, view)} current={view.at === "jobs"}>
-              Jobs
+          {given && routines[0] && (
+            <Link to={lastOf("routines", routines, view)} current={view.at === "routines"}>
+              Routines
             </Link>
           )}
           {reads && (
@@ -342,7 +342,7 @@ export function App() {
           {view.at === "configuration" && <Configuration />}
           {view.at === "appearance" && <Appearance />}
           {view.at === "help" && <Help />}
-          {view.at === "jobs" && given && jobsOf(view.agent)}
+          {view.at === "routines" && given && routinesOf(view.agent)}
         </main>
       ) : (
       <div className="shell">
@@ -352,7 +352,7 @@ export function App() {
           {view.at === "purpose" && <Purpose agent={view.agent} />}
           {view.at === "skills" && <Skills agent={view.agent} />}
           {view.at === "prompt" && <SystemPrompt agent={view.agent} />}
-          {view.at === "jobs" && jobsOf(view.agent)}
+          {view.at === "routines" && routinesOf(view.agent)}
           {view.at === "abilities" && <Abilities agent={view.agent} />}
           {view.at === "tools" && <Tools agent={view.agent} />}
           {view.at === "channels" && <Channels agent={view.agent} />}
@@ -399,7 +399,7 @@ function signOut(): void {
  * Where Config, Chat, Memory and Jobs in the bar go: the agent you are with, or
  * were last with, or the first one. A memory also goes back to the file you had open.
  */
-function lastOf(what: "agent" | "chat" | "memory" | "jobs", agents: AgentSummary[], view: View): View {
+function lastOf(what: "agent" | "chat" | "memory" | "routines", agents: AgentSummary[], view: View): View {
   const was = "agent" in view ? view.agent : lastAgent();
   const agent = agents.some((one) => one.id === was) ? (was as string) : agents[0].id;
   return what === "memory" ? { at: "memory", agent, path: lastFile(agent) } : { at: what, agent };
@@ -419,8 +419,8 @@ function WhichAgent({ here, all, view, given }: { here?: string; all: AgentSumma
         ? { at: "memory", agent, path: lastFile(agent) }
         : view.at === "log"
           ? { at: "log", agent }
-          : view.at === "jobs" && given
-            ? { at: "jobs", agent }
+          : view.at === "routines" && given
+            ? { at: "routines", agent }
             : view.at === "agent"
               ? { at: "agent", agent }
               : { at: "chat", agent };
@@ -582,14 +582,14 @@ function Agent({
       </dl>
 
       <div className="head spread">
-        <h2>Jobs</h2>
+        <h2>Routines</h2>
       </div>
-      {agent.jobs.length === 0 && (
+      {agent.routines.length === 0 && (
         <p className="empty">Nothing on a clock. It runs when you or a message ask it to.</p>
       )}
       <table className="tight">
         <tbody>
-          {agent.jobs.map((job) => {
+          {agent.routines.map((job) => {
             const now = running.includes(`${id}/${job.id}`);
             const file = held.find((path) => path.startsWith(`jobs/${job.id}.`));
             return (

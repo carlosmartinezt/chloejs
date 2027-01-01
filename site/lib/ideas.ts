@@ -25,8 +25,8 @@ const FOR: { has: (agent: AgentSummary) => boolean; say: (agent: AgentSummary) =
     ],
   },
   {
-    has: (agent) => agent.jobs.some((job) => !job.channels),
-    say: (agent) => agent.jobs.filter((job) => !job.channels).map((job) => `What does ${job.id} do, and when did it last run?`),
+    has: (agent) => agent.routines.some((routine) => !routine.channels),
+    say: (agent) => agent.routines.filter((routine) => !routine.channels).map((routine) => `What does ${routine.id} do, and when did it last run?`),
   },
   {
     has: (agent) => agent.channels.some((name) => name.startsWith("telegram")),
@@ -54,7 +54,7 @@ const FOR: { has: (agent: AgentSummary) => boolean; say: (agent: AgentSummary) =
   },
   {
     has: (agent) => agent.api,
-    say: () => ["How can another system start one of your jobs?"],
+    say: () => ["How can another system start one of your routines?"],
   },
 ];
 

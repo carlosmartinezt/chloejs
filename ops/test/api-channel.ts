@@ -105,9 +105,9 @@ import { agentFor, answers, codeJob, row } from "./shared.ts";
   // The point of the whole arrangement: binding the channel is what opens it.
   const refused = await asToken("/api/agents/closed/chat", '{"prompt":"hello"}');
   is("an agent with no api channel is shut to a token", [refused.status, ((await refused.json()) as { error: string }).error.includes("no api channel")], [403, true]);
-  is("and so is running one of its jobs", (await asToken("/api/agents/closed/job/nightly", "{}")).status, 403);
-  is("while the one that binds it may be fired", (await asToken("/api/agents/test/job/nightly", "{}")).status, 200);
-  is("a job it does not have is still a 404", (await asToken("/api/agents/test/job/nope", "{}")).status, 404);
+  is("and so is running one of its routines", (await asToken("/api/agents/closed/routine/nightly", "{}")).status, 403);
+  is("while the one that binds it may be fired", (await asToken("/api/agents/test/routine/nightly", "{}")).status, 200);
+  is("a routine it does not have is still a 404", (await asToken("/api/agents/test/routine/nope", "{}")).status, 404);
 
   // A token is for reading and for the agents that opted in. Everything else
   // is the account's, and saying so is the whole of the authorisation.

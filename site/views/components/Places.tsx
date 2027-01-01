@@ -47,9 +47,9 @@ export function Places({ agent, view }: { agent: string; view: View }) {
         <Icons.Tool />
         Tools
       </Link>
-      <Link to={{ at: "jobs", agent }} current={on("jobs")}>
+      <Link to={{ at: "routines", agent }} current={on("routines")}>
         <Icons.Clock />
-        Jobs
+        Routines
       </Link>
       <Link to={{ at: "channels", agent }} current={on("channels")}>
         <Icons.In />

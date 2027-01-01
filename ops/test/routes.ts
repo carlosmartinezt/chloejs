@@ -27,13 +27,13 @@ import { agentFor, answers, codeJob, db } from "./shared.ts";
   const named = { ...job, model: "anthropic/claude-sonnet-5" };
 
   is("without a pick, the file decides", [modelFor(agent), modelFor(agent, job), modelFor(agent, named)], ["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5"]);
-  choose("test", "job:nightly", "openai/gpt-5.5");
-  is("a pick for a job beats the job's own model, and the agent's", [modelFor(agent, job), modelFor(agent, named), modelFor(agent)], ["openai/gpt-5.5", "openai/gpt-5.5", "anthropic/claude-haiku-4.5"]);
+  choose("test", "routine:nightly", "openai/gpt-5.5");
+  is("a pick for a routine beats the routine's own model, and the agent's", [modelFor(agent, job), modelFor(agent, named), modelFor(agent)], ["openai/gpt-5.5", "openai/gpt-5.5", "anthropic/claude-haiku-4.5"]);
   choose("test", "chat:test/api-pick", "openai/gpt-6-luna");
-  is("every pick is listed, a job's before a chat's", choices("test").map((one) => `${one.scope}=${one.model}`), ["job:nightly=openai/gpt-5.5", "chat:test/api-pick=openai/gpt-6-luna"]);
-  choose("test", "job:nightly", "");
+  is("every pick is listed, a routine's before a chat's", choices("test").map((one) => `${one.scope}=${one.model}`), ["routine:nightly=openai/gpt-5.5", "chat:test/api-pick=openai/gpt-6-luna"]);
+  choose("test", "routine:nightly", "");
   choose("test", "chat:test/api-pick", "");
-  is("an empty model takes a pick back", [chosen("test", "job:nightly"), choices("test")], [undefined, []]);
+  is("an empty model takes a pick back", [chosen("test", "routine:nightly"), choices("test")], [undefined, []]);
 
   is("the menu ends with /models, /compact and /clear", commands(agent).slice(-3), [
     { command: "models", description: "Which model answers here, and the ones to pick from. The agent's own file decides it." },
@@ -59,11 +59,11 @@ import { agentFor, answers, codeJob, db } from "./shared.ts";
     is("nothing picks for the whole agent", (await from("/model openai/gpt-6-luna for everything"))?.text, "There is no pick for the whole agent: what it runs on is the model in its own definition.");
     is("and neither the agent nor its job moved", [modelFor(agent), modelFor(agent, job)], ["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-4.5"]);
     is("for a job picks for that job, with _ for -", (await from("/model anthropic/claude-haiku-4.5 for nightly"))?.text, "nightly now uses anthropic/claude-haiku-4.5.");
-    is("and a job it does not have is said", (await from("/model openai/gpt-6-luna for weekly"))?.text, "I have no job called weekly. Mine: nightly.");
+    is("and a routine it does not have is said", (await from("/model openai/gpt-6-luna for weekly"))?.text, "I have no routine called weekly. Mine: nightly.");
     is("/models then shows every pick that is not a chat's", (await from("/models"))?.text.split("\n").slice(0, 2), ["This chat: openai/gpt-6-luna", "nightly: anthropic/claude-haiku-4.5"]);
     is("default takes a chat's pick back", (await from("/model default"))?.text, "This chat is back on the default, anthropic/claude-haiku-4.5.");
     is("and says what a job is back on", (await from("/model default for nightly"))?.text, "nightly is back on the default, anthropic/claude-haiku-4.5.");
-    is("a call with no conversation has nowhere to keep a pick", (await from("/model openai/gpt-6-luna", ""))?.text, "This call has no conversation to remember a pick for. Say for a job instead.");
+    is("a call with no conversation has nowhere to keep a pick", (await from("/model openai/gpt-6-luna", ""))?.text, "This call has no conversation to remember a pick for. Say for a routine instead.");
     settings.model.models = ["openai/gpt-6-luna via gateway"];
     is("a model on a route of its own is picked whole, with for", (await from("/model openai/gpt-6-luna via gateway for nightly"))?.text, "nightly now uses openai/gpt-6-luna via gateway.");
     await from("/model default for nightly");
@@ -75,7 +75,7 @@ import { agentFor, answers, codeJob, db } from "./shared.ts";
     is("but may not pick for the chat", (await asToken("/model openai/gpt-6-luna"))?.text, "Only the owner picks the model.");
     is("nor pick for a job", (await asToken("/model openai/gpt-6-luna for nightly"))?.text, "Only the owner picks the model.");
     is("nor take a pick back", (await asToken("/model default"))?.text, "Only the owner picks the model.");
-    is("and nothing was picked or taken back", [chosen("test", "job:nightly"), chosen("test", "chat:test/api-token")], [undefined, undefined]);
+    is("and nothing was picked or taken back", [chosen("test", "routine:nightly"), chosen("test", "chat:test/api-token")], [undefined, undefined]);
     choose("test", "chat:test/api-pick", "");
   } finally {
     settings.model.models = listBefore;
@@ -137,13 +137,13 @@ import { agentFor, answers, codeJob, db } from "./shared.ts";
     await from("thanks");
     const picked = db.prepare("select model from runs where thread = 'test/auto-pick' order by started desc limit 1").get() as { model: string };
     is("and its next message goes where the quick model said", picked.model, quick);
-    is("Auto is not a pick for a job", (await from("/model auto for nightly"))?.text, "Auto is for a chat. A job keeps the model it names.");
+    is("Auto is not a pick for a routine", (await from("/model auto for nightly"))?.text, "Auto is for a chat. A routine keeps the model it names.");
     choose("test", "chat:test/auto-pick", "");
     settings.model.quickModel = "";
     is("and with no quick model it is refused", (await from("/model auto"))?.text, "There is no quick model to hand a message to. Set model.quickModel in chloe.config.ts.");
 
     is("/model best puts one chat on Best available", (await from("/model best"))?.text, `This chat is on Best available: ${own}, and when its plan is out, another model this box can run.`);
-    is("Best available is not a pick for a job", (await from("/model best for nightly"))?.text, "Best available is for a chat. A job keeps the model it names.");
+    is("Best available is not a pick for a routine", (await from("/model best for nightly"))?.text, "Best available is for a chat. A routine keeps the model it names.");
     answers.push("So.");
     const said = await reply("look", "test/auto-pick", plain);
     is("a chat on Best available still runs on the agent's own model", [said.model, said.chose], [own, undefined]);

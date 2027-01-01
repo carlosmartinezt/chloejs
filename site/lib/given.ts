@@ -19,7 +19,7 @@ export function allowed(given: Given, view: View): boolean {
   switch (view.at) {
     case "chat":
       return may(given, view.agent, "chat");
-    case "jobs":
+    case "routines":
       return may(given, view.agent, "run") || may(given, view.agent, "read");
     case "log":
       return view.agent ? may(given, view.agent, "read") : Object.keys(given).some((agent) => may(given, agent, "read"));
@@ -46,14 +46,14 @@ export function landing(given: Given, agents: string[], from?: string): View | n
   const pages = (agent: string): View[] => [
     { at: "chat", agent },
     { at: "memory", agent },
-    { at: "jobs", agent },
+    { at: "routines", agent },
     { at: "log", agent },
   ];
   const tried = [
     ...(from ? pages(from) : []),
     ...agents.map((agent): View => ({ at: "chat", agent })),
     ...agents.map((agent): View => ({ at: "memory", agent })),
-    ...agents.map((agent): View => ({ at: "jobs", agent })),
+    ...agents.map((agent): View => ({ at: "routines", agent })),
     ...agents.map((agent): View => ({ at: "log", agent })),
   ];
   return tried.find((one) => allowed(given, one)) ?? null;

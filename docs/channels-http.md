@@ -26,7 +26,7 @@ curl -X POST http://127.0.0.1:3067/api/agents/shop/chat \
 ```
 
 ```sh
-curl -X POST http://127.0.0.1:3067/api/agents/shop/job/restock \
+curl -X POST http://127.0.0.1:3067/api/agents/shop/routine/restock \
   -H "authorization: Bearer $CHLOE_TOKEN"
 
 {"started":"shop/restock"}

@@ -483,7 +483,7 @@ function RunDetail({ id, agents }: { id: string; agents: AgentSummary[] }) {
         </div>
       </div>
 
-      {run.job && <JobLine run={run} job={agents.find((one) => one.id === run.agent)?.jobs.find((one) => one.id === run.job)} />}
+      {run.job && <JobLine run={run} job={agents.find((one) => one.id === run.agent)?.routines.find((one) => one.id === run.job)} />}
       <RunThread run={run} />
       {run.held && <HeldBack held={JSON.parse(run.held) as Held[]} />}
       {run.carryOn && <CarryOn id={id} why={run.carryOn} started={() => setRun({ ...run, carryOn: false, finished: null, error: null })} />}
@@ -550,7 +550,7 @@ function HeldBack({ held }: { held: Held[] }) {
 }
 
 /** Which job a run was and what started it, with what the job is for and the files it is made of. */
-function JobLine({ run, job }: { run: Run; job?: AgentSummary["jobs"][number] }) {
+function JobLine({ run, job }: { run: Run; job?: AgentSummary["routines"][number] }) {
   return (
     <header className="run-job">
       <b className="num">{run.job}</b>

@@ -156,3 +156,14 @@ export function defineJob<
 >(definition: JobConfig<State, Result, Args, ArgsIn>): JobConfig<State, Result, Args, ArgsIn> {
   return definition;
 }
+
+/** Alias for `JobConfig`: a routine written as code or prompt. */
+export type RoutineConfig<
+  State = Data,
+  Result = unknown,
+  Args = Data,
+  ArgsIn = Args,
+> = JobConfig<State, Result, Args, ArgsIn>;
+
+/** Defines a routine (code or prompt). */
+export const defineRoutine = defineJob;

@@ -19,7 +19,7 @@ export type View =
   /** Everything a reply starts with: its purpose and what the runtime adds. */
   | { at: "prompt"; agent: string }
   /** What it runs on a clock, and what it can do. */
-  | { at: "jobs"; agent: string }
+  | { at: "routines"; agent: string }
   /** Everything chloe brings it, built in. */
   | { at: "abilities"; agent: string }
   | { at: "tools"; agent: string }
@@ -80,7 +80,7 @@ export function href(view: View): string {
     case "purpose":
     case "skills":
     case "prompt":
-    case "jobs":
+    case "routines":
     case "abilities":
     case "tools":
     case "channels":
@@ -139,7 +139,7 @@ export function read(path = window.location.pathname, search = window.location.s
       (what === "purpose" ||
         what === "skills" ||
         what === "prompt" ||
-        what === "jobs" ||
+        what === "routines" ||
         what === "abilities" ||
         what === "tools" ||
         what === "channels" ||

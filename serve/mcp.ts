@@ -28,8 +28,8 @@ export interface JsonRpcResponse {
 export interface McpOptions {
   /** Optional allowlist of tool names (e.g. from `?tools=emailReadMail,memoryReadFile`). */
   tools?: string[];
-  /** Runs one of the agent's jobs/workflows by id when called via `chloeRunJob`. */
-  runJob?: (agent: Agent, job: Job, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
+  /** Runs one of the agent's routines by id when called via `chloeRunRoutine`. */
+  runRoutine?: (agent: Agent, routine: Job, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
   signal?: AbortSignal;
 }
 
@@ -45,7 +45,7 @@ function exposedTools(agent: Agent, filter?: string[]): Record<string, ChloeTool
   return out;
 }
 
-function runnableJobs(agent: Agent): Job[] {
+function runnableRoutines(agent: Agent): Job[] {
   return agent.jobs.filter((one) => !one.channels);
 }
 
@@ -77,23 +77,23 @@ function builtInTools(agent: Agent, filter?: string[]): McpToolDef[] {
       },
     );
   }
-  if (runnableJobs(agent).length > 0) {
+  if (runnableRoutines(agent).length > 0) {
     list.push(
       {
-        name: "chloeListJobs",
-        description: "List the jobs and workflows configured on this Chloe agent.",
+        name: "chloeListRoutines",
+        description: "List the routines configured on this Chloe agent.",
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
       },
       {
-        name: "chloeRunJob",
-        description: "Run one of this Chloe agent's jobs or workflows by id.",
+        name: "chloeRunRoutine",
+        description: "Run one of this Chloe agent's routines by id.",
         inputSchema: {
           type: "object",
           properties: {
-            job: { type: "string", description: "Job or workflow id from chloeListJobs." },
-            args: { type: "object", description: "Optional arguments for the job (e.g. { dryRun: true })." },
+            routine: { type: "string", description: "Routine id from chloeListRoutines." },
+            args: { type: "object", description: "Optional arguments for the routine (e.g. { dryRun: true })." },
           },
-          required: ["job"],
+          required: ["routine"],
           additionalProperties: false,
         },
       },
@@ -241,33 +241,33 @@ export async function handleMcp(agent: Agent, message: unknown, options: McpOpti
             content: [{ type: "text", text: skill.body }],
           });
         }
-        if (name === "chloeListJobs") {
+        if (name === "chloeListRoutines") {
           return ok(id, {
             content: [
               {
                 type: "text",
                 text: formatOutput({
-                  jobs: runnableJobs(agent).map((j) => ({
-                    id: j.id,
-                    description: j.description ?? "",
-                    ...(j.cron && { cron: j.cron, timezone: j.timezone }),
+                  routines: runnableRoutines(agent).map((r) => ({
+                    id: r.id,
+                    description: r.description ?? "",
+                    ...(r.cron && { cron: r.cron, timezone: r.timezone }),
                   })),
                 }),
               },
             ],
           });
         }
-        if (name === "chloeRunJob") {
-          const jobId = typeof args.job === "string" ? args.job.trim() : "";
-          const job = runnableJobs(agent).find((j) => j.id === jobId);
-          if (!job) {
-            return ok(id, { content: [{ type: "text", text: `No job called ${JSON.stringify(jobId)}.` }], isError: true });
+        if (name === "chloeRunRoutine") {
+          const routineId = typeof args.routine === "string" ? args.routine.trim() : "";
+          const routine = runnableRoutines(agent).find((r) => r.id === routineId);
+          if (!routine) {
+            return ok(id, { content: [{ type: "text", text: `No routine called ${JSON.stringify(routineId)}.` }], isError: true });
           }
-          if (!options.runJob) {
-            return ok(id, { content: [{ type: "text", text: "Job execution is not available on this MCP endpoint." }], isError: true });
+          if (!options.runRoutine) {
+            return ok(id, { content: [{ type: "text", text: "Routine execution is not available on this MCP endpoint." }], isError: true });
           }
-          const jobArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args) ? (args.args as Record<string, unknown>) : {};
-          const result = await options.runJob(agent, job, jobArgs, options.signal);
+          const routineArgs = args.args && typeof args.args === "object" && !Array.isArray(args.args) ? (args.args as Record<string, unknown>) : {};
+          const result = await options.runRoutine(agent, routine, routineArgs, options.signal);
           return ok(id, { content: [{ type: "text", text: formatOutput(result) }] });
         }
       } catch (error) {

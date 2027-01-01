@@ -16,7 +16,7 @@ export interface AgentSummary {
   best?: boolean;
   /** The quick model Auto hands an easy message, when it has one. Without one, Auto is not offered. */
   quick?: string;
-  /** Every pick made on the fly: "job:<id>" or "chat:<thread>". */
+  /** Every pick made on the fly: "routine:<id>" or "chat:<thread>". */
   chosen: { scope: string; model: string; at: string }[];
   /** The model this person's new chats start on, when they picked one. */
   mine?: string;
@@ -34,8 +34,8 @@ export interface AgentSummary {
   /** Where each tool it did not write itself comes from, like "abilities.memory". A runtime older than 0.34 sends none. */
   toolsFrom?: Record<string, string>;
   skills: string[];
-  /** `channels` is set for a job only a message on those channels starts. */
-  jobs: { id: string; description?: string; cron?: string; when?: string; timezone: string; model: string; code?: boolean; files: string[]; channels?: string[] }[];
+  /** `channels` is set for a routine only a message on those channels starts. */
+  routines: { id: string; description?: string; cron?: string; when?: string; timezone: string; model: string; code?: boolean; files: string[]; channels?: string[] }[];
 }
 
 export interface RunRow {

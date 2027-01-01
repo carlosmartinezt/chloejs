@@ -375,17 +375,17 @@ export function summary(agent: Agent) {
     /** Where each tool it did not write itself comes from, like "abilities.memory". */
     toolsFrom: agent.toolsFrom ?? {},
     skills: agent.skills.map((s) => s.name),
-    jobs: agent.jobs.map((s) => ({
+    routines: agent.jobs.map((s) => ({
       id: s.id,
       description: s.description,
       cron: s.cron,
       // In words when it is one every() could have written, like "weekdays at 09:30 UTC".
       when: s.cron ? describe(s.cron, s.timezone) : undefined,
       timezone: s.timezone,
-      // A job made of code has no model until one of its steps asks for one.
+      // A routine made of code has no model until one of its steps asks for one.
       model: s.run ? "code" : modelFor(agent, s),
       code: Boolean(s.run),
-      // The channels that hand it every message, for a job only they start.
+      // The channels that hand it every message, for a routine only they start.
       channels: s.channels,
       files: s.files,
     })),
@@ -1301,21 +1301,21 @@ const routes: Route[] = [
   {
     method: "POST",
     path: "/api/agents/:id/model",
-    does: "Pick a model on the fly: for one job, or one chat, which is also what the same person's new chats then start on. An empty model takes the pick back, and \"auto\" or \"best\" puts a chat on Auto or Best available. Somebody invited picks for a conversation of their own, from what model.models names.",
-    takes: '{"scope": "job:<id>" | "chat:<thread>", "model": "...", "auto", "best" or ""}',
+    does: "Pick a model on the fly: for one routine, or one chat, which is also what the same person's new chats then start on. An empty model takes the pick back, and \"auto\" or \"best\" puts a chat on Auto or Best available. Somebody invited picks for a conversation of their own, from what model.models names.",
+    takes: '{"scope": "routine:<id>" | "chat:<thread>", "model": "...", "auto", "best" or ""}',
     member: "chat",
     handle: async ({ request, response, context, params, who }) => {
       const agent = context.agent(params.id);
       const { scope, model } = await body(
         request,
-        z.object({ scope: z.string().regex(/^(job:.+|chat:.+)$/, "job:<id> or chat:<thread>"), model: z.string().trim() }),
+        z.object({ scope: z.string().regex(/^(routine:.+|chat:.+)$/, "routine:<id> or chat:<thread>"), model: z.string().trim() }),
       );
-      if (scope.startsWith("job:") && !agent.jobs.some((one) => one.id === scope.slice(4))) {
-        throw new BadRequest(`${agent.id} has no job called ${scope.slice(4)}.`);
+      if (scope.startsWith("routine:") && !agent.jobs.some((one) => one.id === scope.slice(8))) {
+        throw new BadRequest(`${agent.id} has no routine called ${scope.slice(8)}.`);
       }
-      if (model === AUTO && !scope.startsWith("chat:")) throw new BadRequest("Auto is a pick for a chat. A job keeps the model it names.");
+      if (model === AUTO && !scope.startsWith("chat:")) throw new BadRequest("Auto is a pick for a chat. A routine keeps the model it names.");
       if (model === AUTO && !quickFor(agent.model)) throw new BadRequest(`${agent.id} has no quick model to hand a message to. Set model.quickModel in the config.`);
-      if (model === BEST && !scope.startsWith("chat:")) throw new BadRequest("Best available is a pick for a chat. A job keeps the model it names.");
+      if (model === BEST && !scope.startsWith("chat:")) throw new BadRequest("Best available is a pick for a chat. A routine keeps the model it names.");
       if (model && model !== AUTO && model !== BEST && !models(agent).some((one) => one.model === model)) {
         throw new BadRequest(`${model} is not on offer here. GET /api/models lists what is.`);
       }
@@ -1333,7 +1333,7 @@ const routes: Route[] = [
   {
     method: "POST",
     path: "/api/agents/:id/mcp",
-    does: "MCP server (Streamable HTTP, JSON-RPC 2.0) for that agent: exposes its connections, tools, centralized skills, and runnable jobs to external coding CLIs. Optional ?tools=a,b filter.",
+    does: "MCP server (Streamable HTTP, JSON-RPC 2.0) for that agent: exposes its connections, tools, centralized skills, and runnable routines to external coding CLIs. Optional ?tools=a,b filter.",
     takes: '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}',
     token: true,
     needsApiChannel: true,
@@ -1349,7 +1349,7 @@ const routes: Route[] = [
       request.on("close", () => controller.abort());
       const result = await handleMcp(agent, message, {
         tools: filter?.length ? filter : undefined,
-        runJob: (a, j, args) => context.clock.fire(a, j, args, "mcp"),
+        runRoutine: (a, r, args) => context.clock.fire(a, r, args, "mcp"),
         signal: controller.signal,
       });
       if (result === null) {
@@ -1408,7 +1408,7 @@ const routes: Route[] = [
       request.on("close", () => controller.abort());
       const result = await handleMcp(agent, message, {
         tools: filter?.length ? filter : undefined,
-        runJob: (a, j, args) => context.clock.fire(a, j, args, "mcp"),
+        runRoutine: (a, r, args) => context.clock.fire(a, r, args, "mcp"),
         signal: controller.signal,
       });
       if (result === null) {
@@ -1430,22 +1430,22 @@ const routes: Route[] = [
   },
   {
     method: "POST",
-    path: "/api/agents/:id/job/:job",
-    does: "Run one of that agent's jobs now, rather than waiting for its cron line. Takes what that job's input shape says.",
-    takes: 'whatever the job declares, as JSON or as a query string: {"text": "..."}',
+    path: "/api/agents/:id/routine/:routine",
+    does: "Run one of that agent's routines now, rather than waiting for its cron line. Takes what that routine's input shape says.",
+    takes: 'whatever the routine declares, as JSON or as a query string: {"text": "..."}',
     token: true,
     needsApiChannel: true,
     member: "run",
     handle: async ({ request, response, context, params, url, who }) => {
       const agent = context.agent(params.id);
-      const job = agent.jobs.find((one: Job) => one.id === params.job);
-      if (!job) throw new NotFound(`${agent.id} has no job called ${JSON.stringify(params.job)}.`);
+      const routine = agent.jobs.find((one: Job) => one.id === params.routine);
+      if (!routine) throw new NotFound(`${agent.id} has no routine called ${JSON.stringify(params.routine)}.`);
       // Started by a message on its channel only: here the sender would be whoever called.
-      if (job.channels) throw new BadRequest(`${job.id} answers ${agent.id}'s ${job.channels.join(" and ")} channel, and only a message there starts it.`);
+      if (routine.channels) throw new BadRequest(`${routine.id} answers ${agent.id}'s ${routine.channels.join(" and ")} channel, and only a message there starts it.`);
 
       // A query string for the one-liner case, a body for anything with
       // newlines or numbers in it, and the body wins where they overlap.
-      // Everything in a query string is a string, so a job that wants a number
+      // Everything in a query string is a string, so a routine that wants a number
       // says z.coerce.number().
       const sent = {
         ...Object.fromEntries(url.searchParams),
@@ -1456,21 +1456,21 @@ const routes: Route[] = [
       // and not awaited: a caller that sent the wrong thing would otherwise get
       // "started" and have to go and read a failed run to find out it was not.
       try {
-        checkArgs(job, sent);
+        checkArgs(routine, sent);
       } catch (error) {
         return json(response, { error: (error as Error).message }, 400);
       }
 
       // Somebody invited runs it as themselves, so it reaches their own sign-ins and not the owner's.
-      void asPerson(who?.kind === "member" ? who.email : undefined, () => context.clock.fire(agent, job, sent, channelOf(request)));
-      json(response, { started: `${agent.id}/${job.id}`, log: `/api/agents/${agent.id}/log` });
+      void asPerson(who?.kind === "member" ? who.email : undefined, () => context.clock.fire(agent, routine, sent, channelOf(request)));
+      json(response, { started: `${agent.id}/${routine.id}`, log: `/api/agents/${agent.id}/log` });
     },
   },
   {
     method: "POST",
-    path: "/api/agents/:id/trial/:job",
-    does: "Run one of that agent's jobs as a trial, as its files are now, and answer when it ends: it reads for real, and every message and email it would have sent is held back and listed instead. A question for a person ends it.",
-    takes: 'whatever the job declares, as JSON or as a query string: {"text": "..."}',
+    path: "/api/agents/:id/trial/:routine",
+    does: "Run one of that agent's routines as a trial, as its files are now, and answer when it ends: it reads for real, and every message and email it would have sent is held back and listed instead. A question for a person ends it.",
+    takes: 'whatever the routine declares, as JSON or as a query string: {"text": "..."}',
     handle: async ({ request, response, context, params, url }) => {
       const agent = context.agent(params.id);
       const sent = {
@@ -1478,7 +1478,7 @@ const routes: Route[] = [
         ...(await body(request, z.record(z.string(), z.unknown()))),
       };
       try {
-        json(response, await tryJob(agent, params.job, { input: sent, source: channelOf(request), through: context.clock }));
+        json(response, await tryJob(agent, params.routine, { input: sent, source: channelOf(request), through: context.clock }));
       } catch (error) {
         throw new BadRequest((error as Error).message);
       }

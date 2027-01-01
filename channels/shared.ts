@@ -656,7 +656,7 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
     const some = offered.slice(0, SHOWN);
     const lines = [
       `This chat: ${here ?? (agent.auto ? AUTO : agent.best ? BEST : modelFor(agent))}${here ? "" : " (the default)"}`,
-      ...made.map((one) => `${one.scope.slice(4)}: ${one.model}`),
+      ...made.map((one) => `${one.scope.slice(8)}: ${one.model}`),
       "",
       offered.length ? "I can run:" : "There is nothing to pick from: nothing this box is set up for runs the models on offer.",
       ...some.map((one) => `• ${one.model}`),
@@ -674,7 +674,7 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
   let scope: Scope;
   let where: string;
   if (!asked.target) {
-    if (!thread) return { text: "This call has no conversation to remember a pick for. Say for a job instead." };
+    if (!thread) return { text: "This call has no conversation to remember a pick for. Say for a routine instead." };
     scope = `chat:${thread}`;
     where = "This chat";
   } else if (/^everything$/i.test(asked.target)) {
@@ -682,25 +682,25 @@ function bound(agent: Agent, message: Incoming, asked: { pick?: string; target?:
   } else {
     const id = asked.target.toLowerCase();
     const job = agent.jobs.find((one) => one.id === id || one.id === id.replace(/_/g, "-"));
-    if (!job) return { text: `I have no job called ${asked.target}. Mine: ${agent.jobs.map((one) => one.id).join(", ") || "none"}.` };
-    scope = `job:${job.id}`;
+    if (!job) return { text: `I have no routine called ${asked.target}. Mine: ${agent.jobs.map((one) => one.id).join(", ") || "none"}.` };
+    scope = `routine:${job.id}`;
     where = job.id;
   }
 
   if (/^default$/i.test(asked.pick)) {
     choose(agent.id, scope, "");
-    const now = scope.startsWith("job:") ? modelFor(agent, agent.jobs.find((one) => one.id === scope.slice(4))) : modelFor(agent);
+    const now = scope.startsWith("routine:") ? modelFor(agent, agent.jobs.find((one) => one.id === scope.slice(8))) : modelFor(agent);
     return { text: `${where} is back on the default, ${now}.` };
   }
   if (asked.pick.toLowerCase() === BEST) {
-    if (scope.startsWith("job:")) return { text: "Best available is for a chat. A job keeps the model it names." };
+    if (scope.startsWith("routine:")) return { text: "Best available is for a chat. A routine keeps the model it names." };
     choose(agent.id, scope, BEST);
     return {
       text: `${where} is on Best available: ${agent.model}, and when its plan is out, another model this box can run.`,
     };
   }
   if (asked.pick.toLowerCase() === AUTO) {
-    if (scope.startsWith("job:")) return { text: "Auto is for a chat. A job keeps the model it names." };
+    if (scope.startsWith("routine:")) return { text: "Auto is for a chat. A routine keeps the model it names." };
     const quick = quickFor(agent.model);
     if (!quick) return { text: "There is no quick model to hand a message to. Set model.quickModel in chloe.config.ts." };
     choose(agent.id, scope, AUTO);

@@ -20,8 +20,8 @@ import { NO_CONFIG } from "#chloe/core/find";
 import { declareSettings, settings as configured, type DeclaredSettings } from "#chloe/core/settings";
 import { includedIn, isPrompt, readPrompt, settingsAndBody, type Prompt } from "#chloe/core/markdown";
 import { parse } from "#chloe/timer/cron";
-import type { JobConfig } from "./job.ts";
-import { loadWorkflowJobs, type WorkflowSource } from "./workflows.ts";
+import type { JobConfig, RoutineConfig } from "./job.ts";
+import { isRoutineSource, loadRoutines, type RoutineSource } from "./routines.ts";
 import { nameOf, type SdkModel } from "#chloe/model/key";
 import { EFFORTS, type Effort } from "#chloe/model/model";
 import { cannotRun, type Tools } from "#chloe/model/tool";
@@ -182,18 +182,14 @@ export interface AgentConfig {
    */
   without?: string[];
   /**
-   * The agent's jobs. Each one is a job made with `defineJob` and imported
-   * from its file, or `markdownJob("jobs/<id>.md")` for a job that is only a
-   * prompt. A job that is not in this list never runs. Default: none.
+   * The agent's routines: code routines (`defineRoutine`), markdown routines
+   * (`markdownRoutine("...")`), or external `agent-workflow-spec` directories
+   * (`"/path/to/workflows"` or `{ dir, env?, only?, runsDir? }`).
+   * Anything not listed here never runs. Default: none.
    */
+  routines?: RoutineEntry[];
+  /** Deprecated alias for `routines`. */
   jobs?: (JobConfig<any, any, any> | MarkdownJob)[];
-  /**
-   * External `agent-workflow-spec` workflow directories to mount onto this
-   * agent as scheduled/runnable Chloe jobs (e.g. `["/home/carlos/workspace/automations-at-home/workflows"]`).
-   * Source repos stay where they live; run artifacts and traces default to
-   * `STATE/workflows/<agentId>`. Default: none.
-   */
-  workflows?: WorkflowSource[];
   /**
    * The ways people and other systems reach the agent, each under its own
    * name and made by its function, like `{ telegram: telegramChannel({
@@ -436,6 +432,18 @@ export interface MarkdownJob {
 export function markdownJob(file: string): MarkdownJob {
   return { markdownJob: file };
 }
+
+/** A markdown routine: a prompt file with optional cron/description frontmatter. */
+export type MarkdownRoutine = MarkdownJob;
+
+/** One entry in `AgentConfig.routines`: a code routine, a markdown routine, or an external workflow directory. */
+export type RoutineEntry = RoutineConfig<any, any, any> | MarkdownRoutine | RoutineSource;
+
+/** Loads a prompt file inside the agent's folder as a routine. */
+export const markdownRoutine = markdownJob;
+
+/** A loaded routine on an `Agent`. */
+export type Routine = Job;
 
 /** The settings a markdown job may have at its top, and no others. */
 export const MARKDOWN_JOB_SETTINGS = ["cron", "description", "timezone", "model", "effort"];
@@ -879,7 +887,7 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
   if (!model) throw new Error(`${where} does not say which model, and model.defaultModel in settings names none.`);
   if (!definition.purpose) throw new Error(`${where} has no purpose. Add purpose: prompt("purpose.md").`);
 
-  const { tools, without, jobs, workflows, channels, connections, run, ask, ...rest } = definition;
+  const { tools, without, jobs, routines, channels, connections, run, ask, ...rest } = definition;
   // Worked out once, here, so the site, the memory tool and a job's
   // work.memory all mean the same folder without any of them saying it again.
   const memory = {
@@ -899,20 +907,24 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
   const home = { id, folder, memory };
   const bound = channelsOf(channels, where);
   const brought = Object.fromEntries(bound.flatMap((one) => (one.brings ? [[`channel ${one.name}`, one.brings]] : [])));
-  const workflowLoaded = (
+  const declaredRoutines: RoutineEntry[] = [...(routines ?? []), ...(jobs ?? [])];
+  const resolvedEntries = (
     await Promise.all(
-      (workflows ?? []).map((source) =>
-        loadWorkflowJobs(source, {
-          agentId: id,
-          baseDir: folder,
-          expandPath: (raw) => {
-            const expanded = raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw;
-            return isAbsolute(expanded) ? expanded : resolve(folder, expanded);
-          },
-        }),
+      declaredRoutines.map(async (entry) =>
+        isRoutineSource(entry)
+          ? await loadRoutines(entry, {
+              agentId: id,
+              baseDir: folder,
+              expandPath: (raw) => {
+                const expanded = raw === "~" ? homedir() : raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw;
+                return isAbsolute(expanded) ? expanded : resolve(folder, expanded);
+              },
+            })
+          : [entry],
       ),
     )
   ).flat();
+  const loadedJobs = await channelJobs(id, folder, await jobsOf(id, folder, resolvedEntries), bound);
   const agent: Agent = {
     ...rest,
     model,
@@ -922,11 +934,11 @@ export async function resolveAgent(definition: DefinedAgent): Promise<Agent> {
     purposeFile: isPrompt(definition.purpose) ? definition.purpose.file : undefined,
     included: [
       ...includedIn(definition.purpose, folder),
-      ...(jobs ?? []).flatMap((one) => includedIn((one as { markdown?: unknown }).markdown, folder)),
+      ...resolvedEntries.flatMap((one) => includedIn((one as { markdown?: unknown }).markdown, folder)),
     ],
     ...withTools({ ...(await connectionTools(connections ?? [], where)), ...brought }, abilityTools(definition.abilities, home, where), tools ?? {}, without, where),
     skills: await allSkillsFor(folder),
-    jobs: await channelJobs(id, folder, await jobsOf(id, folder, [...(jobs ?? []), ...workflowLoaded]), bound),
+    jobs: loadedJobs,
     channels: bound,
     connections: connections ?? [],
   };

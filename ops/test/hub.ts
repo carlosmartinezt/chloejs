@@ -125,7 +125,7 @@ import { answer, answers, work } from "./shared.ts";
 
     const listed = await rpc("/api/agents/hub/mcp", { jsonrpc: "2.0", id: 3, method: "tools/list" }, anySecret);
     const names = (listed.body.result.tools as { name: string }[]).map((t) => t.name);
-    is("tools/list exposes agent tools, skills tools, and job tools", [names.includes("echo"), names.includes("chloeListSkills"), names.includes("chloeReadSkill"), names.includes("chloeListJobs"), names.includes("chloeRunJob")], [true, true, true, true, true]);
+    is("tools/list exposes agent tools, skills tools, and routine tools", [names.includes("echo"), names.includes("chloeListSkills"), names.includes("chloeReadSkill"), names.includes("chloeListRoutines"), names.includes("chloeRunRoutine")], [true, true, true, true, true]);
     is("tools/list never exposes selfWriteFile (changesAgent)", names.includes("selfWriteFile"), false);
 
     const filtered = await rpc("/api/mcp?tools=echo", { jsonrpc: "2.0", id: 4, method: "tools/list" });
@@ -146,9 +146,9 @@ import { answer, answers, work } from "./shared.ts";
     const readSkillTool = await rpc("/api/mcp", { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "chloeReadSkill", arguments: { name: "unslop" } } });
     is("chloeReadSkill returns the skill body", readSkillTool.body.result.content[0].text.trim(), "Cut filler words.");
 
-    const runJobTool = await rpc("/api/mcp", { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "chloeRunJob", arguments: { job: "ping-job" } } });
-    const runOut = JSON.parse(runJobTool.body.result.content[0].text);
-    is("chloeRunJob executes the Chloe job and returns its result", [runJobTool.body.result.isError ?? false, runOut.text], [false, "pong"]);
+    const runRoutineTool = await rpc("/api/mcp", { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "chloeRunRoutine", arguments: { routine: "ping-job" } } });
+    const runOut = JSON.parse(runRoutineTool.body.result.content[0].text);
+    is("chloeRunRoutine executes the Chloe routine and returns its result", [runRoutineTool.body.result.isError ?? false, runOut.text], [false, "pong"]);
   } finally {
     clock.stop();
     server.close();
@@ -232,8 +232,18 @@ export async function advanceRun(wf, runId, config) {
       return structuredClone(m);
     }
     const draft = JSON.parse(readFileSync(join(runDir, "draft.json"), "utf8"));
-    writeFileSync(join(runDir, "done.json"), JSON.stringify({ ok: true, draft, approval: m.humanInputs[0]?.answer ?? "dry" }));
-    m.envelopes.approve = { step: "approve", status: "pass", summary: "Published " + draft.greeting };
+    let delivered = false;
+    if (typeof config?.host?.sendEmail === "function") {
+      const sent = await config.host.sendEmail({
+        to: ["owner@example.com"],
+        subject: "Demo " + draft.greeting,
+        text: "Plain " + draft.greeting,
+        html: "<p>" + draft.greeting + "</p>",
+      });
+      delivered = Boolean(sent?.sent);
+    }
+    writeFileSync(join(runDir, "done.json"), JSON.stringify({ ok: true, draft, delivered, approval: m.humanInputs[0]?.answer ?? "dry" }));
+    m.envelopes.approve = { step: "approve", status: "pass", summary: "Published " + draft.greeting + (delivered ? " (sent)" : "") };
     m.completedSteps.push("approve");
     m.currentStepIndex = 3;
     m.status = "done";
@@ -275,31 +285,26 @@ export function getRunTrace(_config, runId) {
 `,
   );
 
-  let hookedRunDir = "";
   const agent = await resolveAgent(
     defineAgent({
       id: "wf-agent",
       folder: agentFolder,
       model: "m",
-      identity: "Workflow host",
-      purpose: "Run workflows.",
-      workflows: [
+      identity: "Routine host",
+      purpose: "Run routines.",
+      routines: [
         {
           dir: wfDir,
           runsDir,
           runner: runnerFile,
           env: { WF_TOPIC: "finance" },
-          onDone: async (res) => {
-            hookedRunDir = res.runDir;
-            return `${res.summary} (delivered)`;
-          },
         },
       ],
     }),
   );
 
   const job = agent.jobs.find((j) => j.id === "demo");
-  is("workflow is loaded as a Chloe job with schedule and timezone", [job?.id, job?.cron, job?.timezone], ["demo", "15 8 * * *", "America/New_York"]);
+  is("routine is loaded with schedule and timezone", [job?.id, job?.cron, job?.timezone], ["demo", "15 8 * * *", "America/New_York"]);
 
   // First model output fails gate (count: 1); second passes (count: 3).
   answers.push(
@@ -307,11 +312,11 @@ export function getRunTrace(_config, runId) {
     JSON.stringify({ greeting: "hello", count: 3 }),
   );
   const paused = await work({ agent, job: job!, source: "test" });
-  is("workflow pauses cleanly in Chloe work.ask on needs_input", [paused.parked, process.exitCode ?? 0], [true, 0]);
+  is("routine pauses cleanly in Chloe work.ask on needs_input", [paused.parked, process.exitCode ?? 0], [true, 0]);
 
   const finished = await answer(paused.runId, "yes", new Map([[agent.id, agent]]));
-  is("resuming delivers human input, finishes workflow, and runs onDone hook", [finished?.parked, finished?.reply, hookedRunDir.startsWith(runsDir)], [false, "Published hello (delivered)", true]);
-  is("run artifacts stay in runsDir outside workflows dir", [existsSync(join(runsDir, "run-demo-1", "done.json")), existsSync(join(wfDir, "run-demo-1"))], [true, false]);
+  is("resuming delivers human input, finishes routine, and injects connected host.sendEmail", [finished?.parked, finished?.reply], [false, "Published hello (sent)"]);
+  is("run artifacts stay in runsDir outside source dir", [existsSync(join(runsDir, "run-demo-1", "done.json")), existsSync(join(wfDir, "run-demo-1"))], [true, false]);
 
   await rm(root, { recursive: true, force: true });
 }
@@ -373,7 +378,7 @@ export async function finish(ctx) {
         model: "m",
         identity: "Spec host",
         purpose: "Run real spec workflows.",
-        workflows: [{ dir: wfDir, runsDir, runner: realSpecRunner }],
+        routines: [{ dir: wfDir, runsDir, runner: realSpecRunner }],
       }),
     );
     const job = agent.jobs.find((j) => j.id === "digest");

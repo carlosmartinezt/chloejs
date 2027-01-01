@@ -8,7 +8,7 @@
 // token, made at /tokens on the runtime site:
 //
 //   POST /api/agents/<id>/chat          one turn, and a reply
-//   POST /api/agents/<id>/job/<job>     run one of its jobs now
+//   POST /api/agents/<id>/routine/<routine>  run one of its routines now
 //
 //   curl -X POST http://127.0.0.1:3067/api/agents/shop/chat \
 //     -H "authorization: Bearer $CHLOE_TOKEN" \

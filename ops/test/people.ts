@@ -68,7 +68,7 @@ import { agentFor, answers, codeJob, db, lastAsked } from "./shared.ts";
   is("nor the people", (await call("GET", "/api/people", jenny)).status, 403);
   is("nor what belongs to no agent", (await call("GET", "/api/config", jenny)).status, 403);
   is("nor count as the owner to a proxy", (await call("GET", "/api/check", jenny)).status, 403);
-  is("nor start a job without run", (await call("POST", "/api/agents/test/job/wake", jenny, {})).status, 403);
+  is("nor start a routine without run", (await call("POST", "/api/agents/test/routine/wake", jenny, {})).status, 403);
 
   answers.push("Hello Jenny.");
   const said = await call("POST", "/api/agents/test/chat", jenny, { prompt: "Hi", thread: "test/web-jenny" });
@@ -103,7 +103,7 @@ import { agentFor, answers, codeJob, db, lastAsked } from "./shared.ts";
 
   const changed = await call("POST", "/api/people/change", owner, { email: "jenny@example.com", agent: "test", given: ["chat", "read", "run"] });
   is("the owner changes what they may do", changed.body.people[0].given, { test: ["chat", "read", "run"] });
-  is("which counts at once: with run, a job starts", (await call("POST", "/api/agents/test/job/wake", jenny, {})).status, 200);
+  is("which counts at once: with run, a routine starts", (await call("POST", "/api/agents/test/routine/wake", jenny, {})).status, 200);
   const turn = db.prepare("insert into runs (id, agent, started, source, model, prompt, reply, context, trace, owner, thread) values (?, 'test', ?, 'chat', 'm', ?, ?, 'the context', '[1]', ?, ?)");
   turn.run("run-jenny", new Date().toISOString(), "the instructions and her words", "to jenny", "chat:Jenny@Example.com", "test/web-jenny");
   turn.run("run-someone", new Date().toISOString(), "somebody's words", "to somebody", "chat:someone@example.com", "test/web-someone");
@@ -330,8 +330,8 @@ import { agentFor, answers, codeJob, db, lastAsked } from "./shared.ts";
     is("which their new chats then start on", (await call("GET", "/api/agents/test", jenny)).body.mine, named);
     is("and nobody else's", (await call("GET", "/api/agents/test", owner)).body.mine, undefined);
     is("nothing else", (await pickFor(jenny, `chat:${mine}`, "someone/else")).status, 400);
-    is("and never a job's", (await pickFor(jenny, "job:wake", named)).status, 400);
-    is("so a job keeps its model", chosen("test", "job:wake"), undefined);
+    is("and never a routine's", (await pickFor(jenny, "routine:wake", named)).status, 400);
+    is("so a routine keeps its model", chosen("test", "routine:wake"), undefined);
     const theirs = "test/44444444-1111-4111-8111-111111111111";
     remember(theirs, "user", "the owner's own");
     await pickFor(owner, `chat:${theirs}`, named);

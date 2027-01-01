@@ -18,8 +18,10 @@ db.exec(`
 `);
 
 // A pick for the whole agent was taken out: an agent runs on the model in its
-// own definition, and a pick is a trial for one chat or one job.
+// own definition, and a pick is a trial for one chat or one routine.
 db.prepare("delete from choices where scope = 'agent'").run();
+db.prepare("update or ignore choices set scope = 'routine:' || substr(scope, 5) where scope like 'job:%'").run();
+db.prepare("delete from choices where scope like 'job:%'").run();
 
 /** The pick for one chat that hands each message to the quick model first, as `auto` on an agent does. */
 export const AUTO = "auto";
@@ -32,8 +34,8 @@ export const AUTO = "auto";
  */
 export const BEST = "best";
 
-/** "job:<id>" for one job, "chat:<thread>" for one conversation, "person:<email or owner>" for what a person last picked on the page. */
-export type Scope = `job:${string}` | `chat:${string}` | `person:${string}`;
+/** "routine:<id>" for one routine, "chat:<thread>" for one conversation, "person:<email or owner>" for what a person last picked on the page. */
+export type Scope = `routine:${string}` | `chat:${string}` | `person:${string}`;
 
 export interface Choice {
   scope: Scope;
@@ -61,21 +63,21 @@ export function chosen(agent: string, scope: Scope): string | undefined {
   return row?.model;
 }
 
-/** Every choice kept for an agent: its jobs first, then its chats. A person's own is asked for by `chosen`. */
+/** Every choice kept for an agent: its routines first, then its chats. A person's own is asked for by `chosen`. */
 export function choices(agent: string): Choice[] {
   const rows = db.prepare("select scope, model, at from choices where agent = ? and scope not like 'person:%' order by scope").all(agent) as unknown as Choice[];
-  const rank = (one: Choice) => (one.scope.startsWith("job:") ? 0 : 1);
+  const rank = (one: Choice) => (one.scope.startsWith("routine:") ? 0 : 1);
   return rows.sort((a, b) => rank(a) - rank(b) || a.scope.localeCompare(b.scope));
 }
 
 /**
- * The model a run goes to. For a job: what was chosen for that job, else what
- * the job names, else what the agent names. Without a job: what the agent
- * names.
+ * The model a run goes to. For a routine: what was chosen for that routine,
+ * else what the routine names, else what the agent names. Without a routine:
+ * what the agent names.
  */
 export function modelFor(agent: Agent, job?: Job): string {
   if (!job) return agent.model;
-  return chosen(agent.id, `job:${job.id}`) ?? job.model ?? agent.model;
+  return chosen(agent.id, `routine:${job.id}`) ?? job.model ?? agent.model;
 }
 
 /** How hard the model thinks in a run: the job's own effort, else the agent's, else the model's default. */

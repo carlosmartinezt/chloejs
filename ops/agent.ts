@@ -50,7 +50,7 @@ interface Listed {
   model: string;
   tools: string[];
   skills: string[];
-  jobs: ListedJob[];
+  routines: ListedJob[];
 }
 
 interface ListedJob {
@@ -217,14 +217,14 @@ async function ask(prompt: string): Promise<void> {
 const [head = "", ...said] = rest;
 const asked = rest.join(" ").trim();
 const wanted = head.replace(/\.(ts|md)$/i, "").toLowerCase();
-const job = agent.jobs.find(
+const job = agent.routines.find(
   (one) => one.id.toLowerCase() === wanted,
 );
 
 if (!job && /\.(ts|md)$/i.test(asked)) {
-  const has = agent.jobs.map((one) => one.id).join(", ");
+  const has = agent.routines.map((one) => one.id).join(", ");
   console.error(
-    `${name} has no job called ${JSON.stringify(asked)}. It has: ${has || "none"}.\n` +
+    `${name} has no routine called ${JSON.stringify(asked)}. It has: ${has || "none"}.\n` +
       `Leave the name off to talk to it instead.`,
   );
   process.exit(2);
@@ -242,7 +242,7 @@ if (job) {
   // tried from here without being written for here as well.
   const text = said.join(" ").trim();
   await api(
-    `/api/agents/${encodeURIComponent(name)}/job/${encodeURIComponent(job.id)}`,
+    `/api/agents/${encodeURIComponent(name)}/routine/${encodeURIComponent(job.id)}`,
     text ? { text, from: "terminal", user: "terminal" } : {},
   ).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
@@ -332,7 +332,7 @@ if (rest.length > 0 || piped) {
 
 console.log(
   `${bold(agent.id)} on ${agent.model}, ${agent.tools.length} tools, ${agent.skills.length} skills, ` +
-    `${agent.jobs.length} jobs.`,
+    `${agent.routines.length} routines.`,
 );
 console.log(dim("/exit to leave, /new to forget this conversation, /tools for the last turn's calls.\n"));
 
