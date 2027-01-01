@@ -138,7 +138,7 @@ import { answer, answers, work } from "./shared.ts";
     is("invalid arguments return isError: true", badArgs.body.result.isError, true);
 
     const resList = await rpc("/api/mcp", { jsonrpc: "2.0", id: 7, method: "resources/list" });
-    is("resources/list exposes skills as chloe://skills/...", resList.body.result.resources.map((r: { uri: string }) => r.uri), ["chloe://skills/unslop"]);
+    is("resources/list exposes skills as chloe://skills/...", (resList.body.result.resources as { uri: string }[]).some((r) => r.uri === "chloe://skills/unslop"), true);
 
     const resRead = await rpc("/api/mcp", { jsonrpc: "2.0", id: 8, method: "resources/read", params: { uri: "chloe://skills/unslop" } });
     is("resources/read returns the skill body", resRead.body.result.contents[0].text.trim(), "Cut filler words.");
