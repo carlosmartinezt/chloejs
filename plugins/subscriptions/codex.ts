@@ -103,6 +103,7 @@ async function toolServer(folder: string, tools: Ask["tools"]): Promise<string[]
   const specs = join(folder, "tools.json");
   await writeFile(specs, JSON.stringify(tools));
   return [
+    "mcp_servers={}",
     `mcp_servers.chloe.command=${JSON.stringify(process.execPath)}`,
     `mcp_servers.chloe.args=${JSON.stringify([TOOL_SERVER, specs])}`,
     "mcp_servers.chloe.required=true",
@@ -149,6 +150,10 @@ export async function viaCodex({ model, messages, tools, effort, signal }: Ask):
       "--config",
       'approval_policy="never"',
       "--config",
+      "memories.use_memories=false",
+      "--config",
+      "memories.generate_memories=false",
+      "--config",
       'web_search="disabled"',
       ...(effort ? ["--config", `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
       ...(await toolServer(folder, tools)),
@@ -163,18 +168,32 @@ export async function viaCodex({ model, messages, tools, effort, signal }: Ask):
     const cli = settings.model.program.codex;
     let asked: NodeJS.Timeout | undefined;
     let stopped = false;
+    let seenBuf = "";
     const { code, out, err } = await invoke(cli, args, [transcript, ...notes].join("\n\n"), {
       signal,
       cwd: folder,
       missing: `The codex route needs ${JSON.stringify(cli)} on the path. Install Codex, or put it on the path.`,
       // Left alone it asks the model again, with a result nobody ran.
-      watch: (text, stop) => {
-        if (!text.includes('"mcp_tool_call"')) return;
-        clearTimeout(asked);
-        asked = setTimeout(() => {
-          stopped = true;
-          stop();
-        }, NO_MORE_CALLS);
+      // Only stop on Chloe's own MCP tool calls, never on Codex's built-in tools (like list_mcp_resources).
+      watch: (chunk, stop) => {
+        seenBuf += chunk;
+        const lines = seenBuf.split("\n");
+        seenBuf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim().startsWith("{")) continue;
+          try {
+            const event = JSON.parse(line) as Event;
+            if (event.type === "item.started" && event.item?.type === "mcp_tool_call" && event.item.server === "chloe") {
+              clearTimeout(asked);
+              asked = setTimeout(() => {
+                stopped = true;
+                stop();
+              }, NO_MORE_CALLS);
+            }
+          } catch {
+            // Ignore non-JSON lines.
+          }
+        }
       },
     }).finally(() => clearTimeout(asked));
     // A turn that failed says why in its own lines, which readCodex reads out.

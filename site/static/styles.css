@@ -947,6 +947,11 @@ pre.painted .keyword { color: var(--accent); }
   color: var(--on-bar); font: 600 16px/1.2 var(--sans); }
 .chat .rail-top .where .where-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat .rail-top .where:hover:enabled, .chat .rail-top .where[aria-expanded="true"] { background: color-mix(in srgb, var(--on-bar) 10%, transparent); color: var(--on-bar); }
+.chat .rail-top .rail-search-btn { margin-left: auto; flex: none; display: grid; place-items: center;
+  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none;
+  color: color-mix(in srgb, var(--on-bar) 72%, transparent); }
+.chat .rail-top .rail-search-btn:hover:enabled { background: color-mix(in srgb, var(--on-bar) 10%, transparent); color: var(--on-bar); }
+.chat .rail-top .rail-search-btn svg { width: 16px; height: 16px; }
 .chat .rail-actions { display: flex; flex-direction: column; gap: 1px; margin-bottom: 4px; }
 .chat .rail-action { display: flex; align-items: center; width: 100%; justify-content: flex-start; gap: 9px; flex: none;
   padding: 7px 8px; border: 0; border-radius: 10px; font: 400 var(--size-body)/1.5 var(--sans);

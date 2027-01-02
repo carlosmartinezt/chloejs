@@ -973,10 +973,13 @@ export function Chat({
         }}
       >
         <Collapse closeOn={thread} label="Past conversations">
-          <div className="rail-top">{railTop}</div>
-          <div className="rail-actions">
+          <div className="rail-top">
+            {railTop}
             <button
-              className="rail-action"
+              type="button"
+              className="rail-search-btn"
+              aria-label="Search"
+              title="Search"
               onClick={() => {
                 setSearching(true);
                 setSearch("");
@@ -984,8 +987,9 @@ export function Chat({
               }}
             >
               <Icons.Search />
-              <span>Search</span>
             </button>
+          </div>
+          <div className="rail-actions">
             <button
               className="rail-action new-chat"
               aria-current={!pane && isNew ? "page" : undefined}

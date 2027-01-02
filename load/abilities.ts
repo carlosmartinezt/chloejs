@@ -10,6 +10,7 @@ import { basename, isAbsolute } from "node:path";
 import type { Connection } from "#chloe/connections/connection";
 import { folderTools } from "#chloe/model/tools/folders";
 import { scriptTools } from "#chloe/model/tools/script";
+import { shellTools } from "#chloe/model/tools/shell";
 import type { Tools } from "#chloe/model/tool";
 import { PLUGINS } from "#chloe/plugins/index";
 // Kept in the published types, which drop the line above, so what each plugin adds to `Abilities` is there.
@@ -53,6 +54,19 @@ export interface Abilities {
    * them, like any other tool.
    */
   folders?: boolean | FoldersAbility;
+  /**
+   * Adds the tool `shellRun`, which lets the agent run shell commands with bash
+   * on this machine. Off by default — only enable for trusted agents.
+   */
+  shell?: boolean | ShellAbility;
+}
+
+/** The fields of `abilities.shell`. */
+export interface ShellAbility {
+  /** Default folder commands start in, like `"/home/you/project"`. Defaults to the agent's folder. */
+  cwd?: string;
+  /** Maximum time one command may run, in seconds (1–600). Default: 30. */
+  timeout?: number;
 }
 
 /** The fields of `abilities.folders`. */
@@ -124,6 +138,46 @@ const CORE: Ability[] = [
       }
       const twice = paths.map((path) => basename(path)).find((name, i, all) => all.indexOf(name) !== i);
       if (twice) throw new Error(`${where}: abilities.folders names two folders called ${twice}. The model knows each by its last part, so each must end differently.`);
+    },
+  },
+  {
+    name: "shell",
+    label: "Shell",
+    on: false,
+    does: "Runs shell commands on this machine (bash). Off by default — only enable for trusted agents.",
+    tools: ["shellRun"],
+    fields: [
+      {
+        name: "cwd",
+        label: "Working folder",
+        about: "Default folder commands start in, like /home/you/project. Defaults to the agent's folder.",
+        kind: "words",
+        default: "",
+      },
+      {
+        name: "timeout",
+        label: "Timeout (seconds)",
+        about: "Maximum time one command may run, in seconds (1–600). Default: 30.",
+        kind: "number",
+        default: 30,
+      },
+    ],
+    make: (home, v) =>
+      shellTools({
+        cwd: ((v.cwd as string) || "").trim() || home.folder,
+        timeout: (v.timeout as number) || 30,
+        memoryFolder: home.memory.folder,
+        agentId: home.id,
+      }),
+    check(_home, values, where) {
+      const cwd = ((values.cwd as string) || "").trim();
+      if (cwd && (!isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory())) {
+        throw new Error(`${where}: abilities.shell.cwd names ${cwd}, which is not a folder. Give a full path.`);
+      }
+      const timeout = values.timeout as number;
+      if (timeout !== undefined && (timeout < 1 || timeout > 600)) {
+        throw new Error(`${where}: abilities.shell.timeout must be between 1 and 600 seconds.`);
+      }
     },
   },
 ];

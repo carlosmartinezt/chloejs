@@ -549,6 +549,19 @@ import { agentFor, answers, codeJob, db, gatewayUrl } from "#chloe/ops/test/shar
       [true, true, true, true, true],
     );
     is("and an effort as its reasoning setting", [handed.includes('model_reasoning_effort="medium"'), answered.effort], [true, "medium"]);
+    // Built-in codex MCP calls (server: "codex", e.g. list_mcp_resources) must NOT trigger early stop.
+    const builtinThenReply = await fake(
+      "codex-builtin",
+      `cat > /dev/null; printf '%s\\n' '{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"codex","tool":"list_mcp_resources","arguments":{}}}'; sleep 1.5; printf '%s\\n' '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Done."}}' '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'`,
+    );
+    settings.model.program.codex = builtinThenReply;
+    const afterBuiltin = await viaCodex({
+      model: "openai/gpt-6-luna",
+      messages: [{ role: "user", content: "hi" }],
+      tools: [{ name: "webSearch", description: "Search.", parameters: { type: "object" } }],
+    });
+    settings.model.program.codex = heldProgram;
+    is("ignores built-in codex MCP calls and waits for the real reply", [afterBuiltin.text, afterBuiltin.toolCalls?.length], ["Done.", 0]);
     let failed = "";
     try {
       readCodex('{"type":"turn.started"}\n{"type":"turn.failed","error":{"message":"The model is not supported"}}');
