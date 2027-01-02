@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { ROOT } from "#chloe/core/paths";
 import { AGENT_ID, newAgentFiles } from "#chloe/load/newAgent";
-import { addAgentIn, configText, saveConfig } from "./config.ts";
+import { addAgentIn, configText, removeAgentIn, saveConfig } from "./config.ts";
 import { BadRequest } from "./errors.ts";
 
 /** The ids being made now, so two requests for one id do not both make it. */
@@ -39,5 +39,19 @@ export async function makeAgent(given: { id: string; name?: string; model?: stri
     }
   } finally {
     making.delete(id);
+  }
+}
+
+/**
+ * Removes an agent from `chloe.config.ts` and deletes its `agents/<id>/` folder.
+ * Refuses if the agent is not a valid id or if saving the updated config fails.
+ */
+export async function deleteAgent(id: string): Promise<void> {
+  if (!AGENT_ID.test(id)) throw new BadRequest(`Invalid agent id "${id}".`);
+  const text = removeAgentIn(await configText(), id);
+  await saveConfig(text);
+  const folder = join(ROOT, "agents", id);
+  if (existsSync(folder)) {
+    await rm(folder, { recursive: true, force: true });
   }
 }

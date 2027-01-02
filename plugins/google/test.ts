@@ -376,6 +376,13 @@ import type { Tools } from "#chloe/ops/test/shared";
       is("with a key of their own", [traded.length, traded.at(-1)?.get("grant_type")], [trades + 1, "refresh_token"]);
       is("and the owner's sign-in is still the owner's", [(await signInState()).ready, (await signInState()).account], [true, "somebody@example.com"]);
       approvedBy = "somebody@example.com";
+
+      about("shared governance lets the admin authenticate once for all users");
+      const bob = <T,>(work: () => T) => asPerson("bob@example.com", work);
+      settings.connections.google.auth = "shared";
+      is("in shared mode, signInFolder uses the owner's folder", signInFolder("google", "bob@example.com", "shared").endsWith(join("google")), true);
+      is("another person reads mail through the admin's sign-in without signing in themselves", (await bob(() => readEmailMessages({ search: "in:inbox", days: 7, limit: 5 }))).messages.length, 1);
+      settings.connections.google.auth = "per-user";
     } finally {
       globalThis.fetch = real;
       await (await import("node:fs/promises")).rm(join(process.env.CHLOE_STATE!, "google"), { recursive: true, force: true });

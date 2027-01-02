@@ -11,6 +11,7 @@ export const google: Connection = {
   does: "Gmail, Google Calendar and Google Drive.",
   settings: ["connections.google.account", "connections.google.client"],
   signIn: googleSignIn,
+  auth: () => settings.connections.google.auth,
   async missing() {
     const client = settings.connections.google.client;
     const filled = typeof client === "object" ? Object.keys(client).length > 0 : Boolean(client?.trim());

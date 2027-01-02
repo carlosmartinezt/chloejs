@@ -275,12 +275,14 @@ export async function loadRoutines(
     if (only && !only.has(wf.name)) continue;
     const { cron, timezone } = scheduleOf(wf);
 
+    const sourceFile = wf._sourceFile ?? join(resolvedDir, wf.name, "workflow.yaml");
     routines.push(
       defineRoutine({
         id: wf.name,
         description: wf.description || `Run routine ${wf.name}`,
         ...(cron && { cron }),
         timezone,
+        sourceFile: existsSync(sourceFile) ? sourceFile : undefined,
         args: RoutineArgs,
         run: async (work) => {
           const dryRun = work.args.dryRun ?? spec.dryRun ?? inTrial();

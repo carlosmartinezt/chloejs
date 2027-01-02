@@ -487,6 +487,11 @@ describe("a connection, and what it is missing", () => {
     ok(!html.includes("left over"));
     ok(html.includes("Ready") && !html.includes("Needs google.client"));
   });
+
+  test("governance mode is shown when present", () => {
+    ok(render([{ ...google, ready: true, auth: "shared" }]).includes("Shared (admin)"));
+    ok(render([{ ...google, ready: true, auth: "per-user" }]).includes("Per-user"));
+  });
 });
 
 describe("things to ask under an empty chat box", () => {

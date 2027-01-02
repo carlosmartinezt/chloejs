@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "../../lib/api.ts";
+import { modelName, type Offered } from "../../lib/models.ts";
 
 /** An id out of a name: lower case, dashes between words, a letter first. */
 const idOf = (name: string): string =>
@@ -21,8 +22,13 @@ export function NewAgent({ done, made }: { done: () => void; made: (id: string) 
   const [id, setId] = useState("");
   const [idTyped, setIdTyped] = useState(false);
   const [model, setModel] = useState("");
+  const [offered, setOffered] = useState<Offered[]>([]);
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
+
+  useEffect(() => {
+    void api.models().then(setOffered, () => setOffered([]));
+  }, []);
 
   const shownId = idTyped ? id : idOf(name);
 
@@ -42,7 +48,7 @@ export function NewAgent({ done, made }: { done: () => void; made: (id: string) 
 
   return (
     <section className="ready">
-      <h2>New agent</h2>
+      <h2>Create agent</h2>
       <p className="dim">It starts with a purpose and nothing else. Talk to it and it changes itself into what you ask for.</p>
       {trouble && <p className="bad">{trouble}</p>}
       <form onSubmit={make}>
@@ -63,15 +69,22 @@ export function NewAgent({ done, made }: { done: () => void; made: (id: string) 
             />
           </label>
           <label>
-            Model, if not the default
-            <input value={model} placeholder="provider/model" onChange={(event) => setModel(event.target.value)} />
+            Model
+            <select value={model} onChange={(event) => setModel(event.target.value)}>
+              <option value="">Default</option>
+              {offered.map((one) => (
+                <option key={`${one.model}:${one.route}`} value={one.model}>
+                  {modelName(one.model)} ({one.model})
+                </option>
+              ))}
+            </select>
           </label>
         </div>
         <div className="buttons">
-          <button className="go small" type="submit" disabled={busy || !shownId}>
-            {busy ? "Making it" : "Make it"}
+          <button className="save-primary" type="submit" disabled={busy || !shownId}>
+            {busy ? "Creating…" : "Create"}
           </button>
-          <button className="plain small" type="button" onClick={done} disabled={busy}>
+          <button className="plain" type="button" onClick={done} disabled={busy}>
             Cancel
           </button>
         </div>

@@ -20,6 +20,7 @@ export function Ways({ ways, empty, more }: { ways: Way[] | null; empty: string;
             <b>{way.name}</b>
             {/* Words, not a button: a dot and what it is. Nothing at all when there is nothing to set up. */}
             {way.ready === null ? null : way.ready ? <span className="state free">Ready</span> : <span className="state bad">Not ready</span>}
+            {way.auth && <span className="dim">{way.auth === "shared" ? "Shared (admin)" : "Per-user"}</span>}
           </span>
           <span className="does">{way.does}</span>
           {way.ready === false && way.missing?.length ? (

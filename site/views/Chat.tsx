@@ -173,6 +173,7 @@ export function Chat({
   readOnly,
   railTop,
   railFoot,
+  pane,
 }: {
   agent: string;
   thread?: string;
@@ -182,6 +183,8 @@ export function Chat({
   readOnly?: boolean;
   railTop?: ReactNode;
   railFoot?: ReactNode;
+  /** Optional alternate main pane (e.g. Routines) rendered beside the Chat sidebar. */
+  pane?: ReactNode;
 }) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [listed, setListed] = useState(false);
@@ -258,22 +261,31 @@ export function Chat({
   // beside it and are one press away, and the agent remembers every one of
   // them whichever is picked.
   useEffect(() => {
+    let stale = false;
     setListed(false);
-    api.threads(agent).then(setThreads, () => setThreads([])).finally(() => setListed(true));
+    setThreads([]);
     setGroups([]);
-    api.groups(agent).then(setGroups, () => {});
+    setSummary(null);
+    setIdeas([]);
+    api
+      .threads(agent)
+      .then((all) => !stale && setThreads(all), () => !stale && setThreads([]))
+      .finally(() => !stale && setListed(true));
+    api.groups(agent).then((all) => !stale && setGroups(all), () => {});
     // Which model the answer will come from, so it is known before anything is asked.
     api.agent(agent).then(
       (one) => {
+        if (stale) return;
         setSummary(one);
         setIdeas(ideasFor(one));
       },
-      () => setSummary(null),
+      () => !stale && setSummary(null),
     );
     setOffered([]);
-    api.models(agent).then(setOffered, () => {});
+    api.models(agent).then((all) => !stale && setOffered(all), () => {});
     setCommands([]);
-    if (owner) api.commands(agent).then(setCommands, () => {});
+    if (owner) api.commands(agent).then((all) => !stale && setCommands(all), () => {});
+    return () => void (stale = true);
   }, [agent, owner]);
 
   // A pick for this conversation beats what the agent runs on otherwise.
@@ -974,14 +986,34 @@ export function Chat({
               <Icons.Search />
               <span>Search</span>
             </button>
-            <button className="rail-action new-chat" aria-current={isNew} onClick={newChat}>
+            <button
+              className="rail-action new-chat"
+              aria-current={!pane && isNew ? "page" : undefined}
+              onClick={() => {
+                if (pane) go({ at: "chat", agent });
+                else newChat();
+              }}
+            >
               <Icons.NewConversation />
               <span>New chat</span>
             </button>
             {showRoutines && (
-              <button className="rail-action" onClick={() => go({ at: "routines", agent })}>
+              <button
+                className="rail-action"
+                aria-current={pane ? "page" : undefined}
+                onClick={() => go({ at: "routines", agent })}
+              >
                 <Icons.Clock />
                 <span>Routines</span>
+              </button>
+            )}
+            {owner && (
+              <button
+                className="rail-action"
+                onClick={() => go({ at: "agent", agent })}
+              >
+                <Icons.Settings />
+                <span>Configuration</span>
               </button>
             )}
           </div>
@@ -1130,6 +1162,9 @@ export function Chat({
 
       <div className="edge" role="separator" aria-orientation="vertical" title="Drag to resize" onPointerDown={drag} />
 
+      {pane ? (
+        <main className="pane chat-pane">{pane}</main>
+      ) : (
       <div
         className={blank ? "talking blank" : "talking"}
         onDragOver={(event) => {
@@ -1526,6 +1561,7 @@ export function Chat({
           )}
         </div>
       </div>
+      )}
 
       {searching && (
         <div

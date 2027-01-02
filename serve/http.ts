@@ -20,7 +20,7 @@ import { z } from "zod";
 import { db, RUN_COLUMNS } from "#chloe/core/db";
 import { readEnvFile, writeEnv } from "#chloe/core/env";
 import { ROUTES, settings } from "#chloe/core/settings";
-import { allSkillsFor, hasChannel, type Agent, type ChannelRoute, type Job } from "#chloe/load/load";
+import { allSkillsFor, fromMarkdown, hasChannel, type Agent, type ChannelRoute, type Job } from "#chloe/load/load";
 import { tryJob, type Clock } from "#chloe/core/clock";
 import { PURPOSE_HERE, alwaysOnTools, ownerPromptParts } from "#chloe/core/turn";
 import { AUTO, BEST, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
@@ -31,7 +31,7 @@ import { nameThread } from "#chloe/model/naming";
 import { chatFileFor, chatFileHeaders, keepChatFile, sharedChatFile } from "#chloe/services/chatFilesService";
 import { agentChange, agentChanges, agentSeen, agentUndo, placeOf } from "./changes.ts";
 import { changeAgentMeta, changeChannel, changeAbility, changeModel, changeSettings, changeTool, configFields, configText, InCode, keysUsed, saveConfig, stopWhenOf } from "./config.ts";
-import { createSkill, deleteSkill, editable, open, save, tree } from "./files.ts";
+import { createRoutine, createSkill, deleteRoutine, deleteSkill, editable, open, readRoutineFile, save, tree, updateRoutine } from "./files.ts";
 import {
   memoryCommit,
   memoryDelete,
@@ -93,7 +93,7 @@ import { signedInFrom } from "#chloe/core/alerts";
 import { PLUGINS } from "#chloe/plugins/index";
 import { providers } from "#chloe/services/emailService";
 import { servePage } from "./page.ts";
-import { makeAgent } from "./newAgent.ts";
+import { deleteAgent, makeAgent } from "./newAgent.ts";
 import { handleMcp } from "./mcp.ts";
 import { receive } from "#chloe/channels/shared";
 import { answer, checkArgs, parkedRuns } from "#chloe/core/steps";
@@ -394,6 +394,8 @@ export function summary(agent: Agent) {
       // The channels that hand it every message, for a routine only they start.
       channels: s.channels,
       files: s.files,
+      editable: Boolean(s.sourceFile || s.files.some((f) => /^(?:routines|jobs)\/[^/]+\.(?:md|ts)$/.test(f))),
+      deletable: Boolean(!s.sourceFile && s.files.some((f) => /^routines\/[^/]+\.(?:md|ts)$/.test(f) || /^jobs\/[^/]+\.md$/.test(f))),
     })),
   };
 }
@@ -828,6 +830,22 @@ const routes: Route[] = [
     },
   },
   {
+    method: "POST",
+    path: "/api/agents/:id/delete",
+    does: "Remove an agent from chloe.config.ts and delete its agents/<id>/ folder.",
+    handle: async ({ response, context, params }) => {
+      context.agent(params.id);
+      try {
+        await deleteAgent(params.id);
+        context.agents().delete(params.id);
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+      json(response, { deleted: params.id });
+    },
+  },
+  {
     method: "GET",
     path: "/api/agents/:id",
     does: "One agent's configuration: its model, tools, skills, channels and jobs.",
@@ -856,6 +874,138 @@ const routes: Route[] = [
     handle: async ({ response, context, params, url }) => {
       const { text, parts } = await ownerPromptParts(context.agent(params.id), PURPOSE_HERE, url.searchParams.get("timeZone") ?? undefined);
       json(response, { text, purpose: PURPOSE_HERE, parts });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/agents/:id/routines/file",
+    does: "Read a routine's structured fields and prompt/code source for editing.",
+    handle: async ({ response, context, params, url }) => {
+      const agent = context.agent(params.id);
+      const routineId = url.searchParams.get("routine") ?? "";
+      const job = agent.jobs.find((one) => one.id === routineId);
+      if (!job) throw new NotFound(`No routine named "${routineId}".`);
+      try {
+        json(response, await readRoutineFile(params.id, job));
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/routines",
+    does: "Create a new prompt or code routine in this agent's routines/ folder and return the updated agent summary.",
+    takes: '{"id": "morning-brief", "kind": "prompt", "description": "...", "cron": "0 8 * * *", "timezone": "America/New_York", "prompt": "..."}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const input = await body(
+        request,
+        z.object({
+          id: z.string().trim().min(1),
+          kind: z.enum(["prompt", "code"]).optional(),
+          description: z.string().optional(),
+          cron: z.string().optional(),
+          timezone: z.string().optional(),
+          model: z.string().optional(),
+          effort: z.string().optional(),
+          prompt: z.string().optional(),
+          code: z.string().optional(),
+        }),
+      );
+      try {
+        const created = await createRoutine(params.id, input);
+        if (created.kind === "prompt") {
+          const job = await fromMarkdown(agent.id, agent.folder, created.path);
+          agent.jobs = [...agent.jobs.filter((one) => one.id !== job.id), job];
+        } else {
+          agent.jobs = [
+            ...agent.jobs.filter((one) => one.id !== created.id),
+            {
+              agent: agent.id,
+              id: created.id,
+              description: input.description?.trim() || `Run ${created.id}`,
+              cron: input.cron?.trim() || undefined,
+              timezone: input.timezone?.trim() || "UTC",
+              prompt: "",
+              run: async () => "Reloading…",
+              files: [created.path],
+            },
+          ];
+        }
+        json(response, { path: created.path, agent: summary(agent) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/routines/update",
+    does: "Update an existing prompt, code, or workflow routine and return the updated agent summary.",
+    takes: '{"routine": "morning-brief", "id": "morning-brief", "description": "...", "cron": "0 8 * * *", "prompt": "..."}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const input = await body(
+        request,
+        z.object({
+          routine: z.string().trim().min(1),
+          id: z.string().optional(),
+          description: z.string().optional(),
+          cron: z.string().optional(),
+          timezone: z.string().optional(),
+          model: z.string().optional(),
+          effort: z.string().optional(),
+          prompt: z.string().optional(),
+          code: z.string().optional(),
+        }),
+      );
+      const existing = agent.jobs.find((one) => one.id === input.routine);
+      if (!existing) throw new NotFound(`No routine named "${input.routine}".`);
+      try {
+        const updated = await updateRoutine(params.id, existing, input);
+        if (updated.kind === "prompt") {
+          const job = await fromMarkdown(agent.id, agent.folder, updated.path);
+          agent.jobs = agent.jobs.map((one) => (one.id === existing.id ? job : one));
+        } else {
+          agent.jobs = agent.jobs.map((one) =>
+            one.id === existing.id
+              ? {
+                  ...one,
+                  id: updated.id,
+                  description: input.description !== undefined ? input.description.trim() : one.description,
+                  cron: input.cron !== undefined ? (input.cron.trim() || undefined) : one.cron,
+                  timezone: input.timezone?.trim() || one.timezone,
+                  files: updated.kind === "code" ? [updated.path] : one.files,
+                }
+              : one,
+          );
+        }
+        json(response, { path: updated.path, agent: summary(agent) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/routines/delete",
+    does: "Delete an agent-owned routine file and return the updated agent summary.",
+    takes: '{"path": "routines/morning-brief.md"}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const { path } = await body(request, z.object({ path: z.string().trim().min(1) }));
+      try {
+        const removed = await deleteRoutine(params.id, path);
+        agent.jobs = agent.jobs.filter((one) => !one.files.includes(removed.deleted));
+        json(response, { deleted: removed.deleted, agent: summary(agent) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
     },
   },
   {
@@ -1071,7 +1221,9 @@ const routes: Route[] = [
     path: "/api/agents/:id/connections",
     does: "What it can reach that is not on this box, and whether each is set up. Never the credentials.",
     token: true,
-    handle: async ({ response, context, params }) => json(response, await connectionsOf(context.agent(params.id))),
+    member: "chat",
+    handle: async ({ response, context, params, who }) =>
+      json(response, await asPerson(who?.kind === "member" ? who.email : undefined, () => connectionsOf(context.agent(params.id)))),
   },
   // A person at the page signing in, the same three functions a chat uses, so
   // there is one sign-in and two places to start it.
@@ -1079,16 +1231,19 @@ const routes: Route[] = [
     method: "POST",
     path: "/api/agents/:id/connections/:name/sign-in",
     does: "Start the sign-in of one of its connections, and hand back what to tell the person and the link to open.",
-    handle: async ({ response, context, params }) => json(response, await signInOf(context.agent(params.id), params.name).start()),
+    member: "chat",
+    handle: async ({ response, context, params, who }) =>
+      json(response, await asPerson(who?.kind === "member" ? who.email : undefined, () => signInOf(context.agent(params.id), params.name).start())),
   },
   {
     method: "POST",
     path: "/api/agents/:id/connections/:name/finish",
     does: "Finish that sign-in with what the person got back: the code, or the address the browser landed on.",
     takes: '{"answer": "4/0A..."}',
-    handle: async ({ request, response, context, params }) => {
+    member: "chat",
+    handle: async ({ request, response, context, params, who }) => {
       const { answer } = await body(request, z.object({ answer: z.string().trim().min(1) }));
-      json(response, { said: await signInOf(context.agent(params.id), params.name).finish(answer) });
+      json(response, { said: await asPerson(who?.kind === "member" ? who.email : undefined, () => signInOf(context.agent(params.id), params.name).finish(answer)) });
     },
   },
   {

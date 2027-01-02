@@ -25,23 +25,26 @@ import { dirname, join } from "node:path";
 
 import { settings } from "#chloe/core/settings";
 import { STATE } from "#chloe/core/paths";
-import { NeedsSignIn, signInFolder } from "#chloe/connections/connection";
-import { personAsking } from "#chloe/core/person";
+import { NeedsSignIn, actingPerson, signInFolder } from "#chloe/connections/connection";
 
 /** Everything Google, in one folder inside the state directory. */
 export const GOOGLE = join(STATE, "google");
 
+/** Whose Google credentials to use: `undefined` (owner/admin) when `connections.google.auth` is `"shared"`, else `personAsking()`. */
+const who = (): string | undefined => actingPerson(settings.connections.google.auth);
+
 /** The sign-in of whoever is asking: the account and the key that lasts, which Google calls a refresh token. */
-const tokenFile = () => join(signInFolder("google"), "token.json");
+const tokenFile = () => join(signInFolder("google", undefined, settings.connections.google.auth), "token.json");
 
 /** The sign-in whoever is asking started and has not finished. */
-const pendingFile = () => join(signInFolder("google"), "pending.json");
+const pendingFile = () => join(signInFolder("google", undefined, settings.connections.google.auth), "pending.json");
 
 /**
- * The account a sign-in is for: `connections.google.account` for the owner,
- * and empty for anybody else, whose sign-in is whichever account they approve.
+ * The account a sign-in is for: `connections.google.account` for the owner (or
+ * a shared connection), and empty for anybody else on a per-user connection,
+ * whose sign-in is whichever account they approve.
  */
-const expected = (): string => (personAsking() ? "" : settings.connections.google.account);
+const expected = (): string => (who() ? "" : settings.connections.google.account);
 
 /** Where a person approves, and where a code or a lasting key is traded for a key that opens Google for an hour. */
 const APPROVE = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -194,7 +197,7 @@ function writeSecret(path: string, value: unknown): void {
 function saved(): Saved | undefined {
   const held = readJson<Saved>(tokenFile());
   if (!held?.refresh_token) return undefined;
-  if (personAsking()) return held;
+  if (who()) return held;
   const account = settings.connections.google.account.trim().toLowerCase();
   return account && held.account.toLowerCase() === account ? held : undefined;
 }
@@ -374,7 +377,7 @@ function scopesFor(services: string): string[] {
  */
 export async function start({ services = SERVICES }: { services?: string } = {}): Promise<Started> {
   const account = expected();
-  if (!account && !personAsking()) {
+  if (!account && !who()) {
     throw new Error("connections.google.account is not set, so there is nobody to sign in. Put the address in chloe.config.ts's settings as `connections: { google: { account: \"you@gmail.com\" } }`.");
   }
   const { id } = clientOf();
@@ -579,7 +582,7 @@ async function accessKey(): Promise<string> {
   const held = saved();
   const file = tokenFile();
   if (!held) {
-    throw personAsking() || settings.connections.google.account
+    throw who() || settings.connections.google.account
       ? failure("no sign-in")
       : new Error("Google cannot be reached: connections.google.account is not set, so there is no account to read. A person has to set it. Do not retry.");
   }
@@ -671,7 +674,7 @@ export function setupSteps(): { steps: string[]; addresses: string[]; why: strin
 export function explain(text: string): string {
   if (/invalid_grant|expired or revoked/i.test(text)) return "Google cannot be reached: the saved sign-in has expired or was taken back.";
   if (/no sign-in|no refresh token/i.test(text)) {
-    return personAsking() ? "Google cannot be reached: you have not signed in to your own Google account here yet." : "Google cannot be reached: nobody has signed in on this copy.";
+    return who() ? "Google cannot be reached: you have not signed in to your own Google account here yet." : "Google cannot be reached: nobody has signed in on this copy.";
   }
   if (/insufficient.*(scope|permission)|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(text)) {
     return "Google cannot be reached: the sign-in was not allowed to do this.";

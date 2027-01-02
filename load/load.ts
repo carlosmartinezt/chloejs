@@ -542,6 +542,8 @@ export interface Job {
    * listed.
    */
   files: string[];
+  /** Absolute path to an external workflow definition file (e.g. workflow.yaml), when loaded from a workflow directory. */
+  sourceFile?: string;
   /** The zod schema of the job's `state`, if it keeps one. */
   state?: z.ZodType;
   /** The zod schema of the values the job takes when somebody starts it by hand. See `args` in `JobConfig`. */
@@ -1095,7 +1097,7 @@ export async function allSkillsFor(agentFolder: string): Promise<Skill[]> {
 
 /**
  * The jobs an agent names, in the order it names them, then every markdown
- * file in its jobs/ that is not already one of those or the words of one.
+ * file in its `routines/` folder that is not already one of those.
  */
 export async function jobsOf(agent: string, dir: string, list: (JobConfig<any, any, any> | MarkdownJob)[]): Promise<Job[]> {
   const jobs: Job[] = [];
@@ -1105,6 +1107,21 @@ export async function jobsOf(agent: string, dir: string, list: (JobConfig<any, a
   };
   for (const one of list) {
     add("markdownJob" in one ? await fromMarkdown(agent, dir, one.markdownJob) : await fromCode(agent, dir, one));
+  }
+  const routineFiles = (await readdir(`${dir}/routines`).catch(() => [] as string[]))
+    .filter((name) => !name.startsWith(".") && !name.endsWith(".test.ts") && (name.endsWith(".md") || name.endsWith(".ts")))
+    .sort();
+  for (const file of routineFiles) {
+    const id = file.replace(/\.(md|ts)$/, "");
+    if (jobs.some((other) => other.id === id)) continue;
+    if (file.endsWith(".md")) {
+      add(await fromMarkdown(agent, dir, `routines/${file}`));
+    } else {
+      const mod = (await import(`${pathToFileURL(join(dir, "routines", file)).href}?t=${Date.now()}`)) as {
+        default?: JobConfig<any, any, any>;
+      };
+      if (mod.default) add(await fromCode(agent, dir, mod.default));
+    }
   }
   return jobs;
 }
@@ -1150,7 +1167,7 @@ function checked(cron: string | undefined, where: string): string | undefined {
   return cron;
 }
 
-async function fromMarkdown(agent: string, dir: string, file: string): Promise<Job> {
+export async function fromMarkdown(agent: string, dir: string, file: string): Promise<Job> {
   const path = file.replace(/^\.\//, "");
   const where = `${shown(dir)}/${path}`;
   const text = await readFile(`${dir}/${path}`, "utf8").catch(() => {
@@ -1196,10 +1213,11 @@ async function fromCode(agent: string, dir: string, definition: JobConfig<any, a
     timezone: definition.timezone ?? "UTC",
     model: definition.model && nameOf(definition.model),
     effort: effortOf(definition.effort, where),
+    ...(definition.sourceFile ? { sourceFile: definition.sourceFile } : {}),
     files: [
       ...new Set([
         ...(isPrompt(definition.markdown) ? [relative(dir, join(dir, definition.markdown.file))] : []),
-        ...[`jobs/${id}.md`, `jobs/${id}.ts`].filter((file) => existsSync(`${dir}/${file}`)),
+        ...[`routines/${id}.md`, `routines/${id}.ts`, `jobs/${id}.md`, `jobs/${id}.ts`].filter((file) => existsSync(`${dir}/${file}`)),
       ]),
     ],
   };

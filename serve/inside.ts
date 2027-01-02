@@ -5,6 +5,8 @@
 // No credential is ever read out here. A setting is reported as filled in or
 // not, and which setting it is, so somebody knows what to go and put there.
 import { settings } from "#chloe/core/settings";
+import { authModeOf, type ConnectionAuth } from "#chloe/connections/connection";
+import { personAsking } from "#chloe/core/person";
 import { modelFor } from "#chloe/model/choices";
 import { ownKey, sdkModel } from "#chloe/model/key";
 import { providerOf, routeFor, type Route } from "#chloe/model/model";
@@ -36,6 +38,8 @@ export interface Way {
   missing?: string[];
   /** Whether somebody can sign in to it from the page. */
   signIn?: boolean;
+  /** Governance mode: `"shared"` (admin authenticates for all users) or `"per-user"` (each user authenticates themselves). */
+  auth?: ConnectionAuth;
   /** How it was set up, as the agent's definition wrote it. Never a credential. */
   settings?: { name: string; value: string }[];
 }
@@ -397,6 +401,7 @@ export async function connectionsOf(agent: Agent): Promise<Way[]> {
       needs: connection.settings.join(", "),
       ready: missing.length === 0,
       missing,
+      auth: authModeOf(connection),
       ...(connection.signIn && { signIn: true }),
     });
   }
@@ -408,8 +413,11 @@ export async function connectionsOf(agent: Agent): Promise<Way[]> {
  * throws turned into a refusal in words, which is what the person needs to see.
  */
 export function signInOf(agent: Agent, name: string): { start: () => Promise<{ say: string; link?: string }>; finish: (answer: string) => Promise<string> } {
-  const connection = neededBy(agent).find((one) => one.name === name);
+  const connection = [...new Set([...neededBy(agent), ...(agent.connections ?? [])])].find((one) => one.name === name);
   if (!connection?.signIn) throw new NotFound(`${agent.id} has no connection called ${JSON.stringify(name)} to sign in to.`);
+  if (authModeOf(connection) === "shared" && personAsking()) {
+    throw new BadRequest(`${name} is a shared connection; only the admin can sign in to it.`);
+  }
   const { signIn } = connection;
   const said = <T>(work: () => Promise<T>) =>
     work().catch((error: Error) => {

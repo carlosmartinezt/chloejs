@@ -1706,7 +1706,7 @@ button.save-primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: no
 .skill-card-path { margin-top: auto; padding-top: 6px; font: 400 12px/1.2 var(--mono);
   color: color-mix(in srgb, var(--dim) 75%, transparent); overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
-.skill-modal { width: min(780px, 100%); max-height: min(82vh, 760px); }
+.modal.skill-modal { width: min(1040px, 94vw); height: min(86vh, 900px); max-height: min(90vh, 940px); }
 .skill-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
   padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .skill-modal-title { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -1720,16 +1720,49 @@ button.save-primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: no
 .skill-modal-body { flex: 1 1 auto; min-height: 220px; overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; }
 .skill-modal-desc { margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line);
   color: var(--dim); font-size: var(--size-body); }
-.skill-editor { flex: 1 1 auto; width: 100%; min-height: 260px; padding: 12px 14px; border: 1px solid var(--line-2);
+.skill-editor { flex: 1 1 auto; width: 100%; min-height: 360px; padding: 14px 16px; border: 1px solid var(--line-2);
   border-radius: 9px; background: var(--bg); color: var(--ink); resize: vertical;
   font: 400 13.5px/1.6 var(--mono); }
 .skill-editor:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .skill-create-form { gap: 14px; }
 .skill-field { display: flex; flex-direction: column; gap: 6px; }
 .skill-field > span { font: 500 var(--size-small)/1.3 var(--sans); color: var(--dim); }
-.skill-field input { width: 100%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px;
+.skill-field input, .skill-field select { width: 100%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px;
   background: var(--bg); color: var(--ink); font: 400 var(--size-body)/1.4 var(--sans); }
-.skill-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.skill-field input:focus, .skill-field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.routine-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chat-pane { flex: 1 1 auto; min-width: 0; height: 100%; overflow: auto; padding: 36px 40px 64px; }
+.chat-pane > *:not(.modal-backdrop) { max-width: 880px; }
+
+/* Routines card list (inside Chat view). */
+.routine-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.routine-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  box-shadow: 0 1px 2px var(--shadow-1); transition: border-color .15s ease, box-shadow .15s ease; }
+.routine-card:hover { border-color: var(--line-2); box-shadow: 0 6px 20px -16px var(--shadow-2); }
+.routine-card-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.routine-card-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.routine-card-title h3 { margin: 0; font: 600 16px/1.3 var(--sans); color: var(--ink); }
+.routine-card-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.routine-action-btn { padding: 6px 12px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: var(--bg); color: var(--ink); font: 500 var(--size-small)/1.2 var(--sans); cursor: pointer;
+  transition: background .12s ease, border-color .12s ease; }
+.routine-action-btn:hover:enabled { background: var(--inline); border-color: var(--line-2); }
+.routine-action-btn:disabled { opacity: .5; cursor: default; }
+.routine-run-btn { padding: 6px 14px; border: 1px solid var(--accent); border-radius: 8px;
+  background: var(--accent); color: #fff; font: 500 var(--size-small)/1.2 var(--sans); cursor: pointer;
+  transition: filter .12s ease; }
+.routine-run-btn:hover:enabled { filter: brightness(1.08); }
+.routine-run-btn:disabled { opacity: .55; cursor: default; }
+.routine-card-desc { margin: 0; font: 400 var(--size-body)/1.5 var(--sans); color: var(--dim); }
+.routine-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--size-small); color: var(--dim); }
+.routine-meta-item { display: inline-flex; align-items: center; gap: 5px; }
+.routine-meta-item svg { width: 14px; height: 14px; opacity: .75; }
+.routine-meta-dot { opacity: .45; }
+.routine-meta-files { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.routine-meta-files a { color: var(--dim); text-decoration: none; font-size: 12px; }
+.routine-meta-files a:hover { color: var(--accent); text-decoration: underline; }
 .skill-field-grow { flex: 1 1 auto; }
 .skill-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 12px 20px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--inline) 50%, var(--surface));
@@ -1744,6 +1777,17 @@ button.save-primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: no
   font: 500 var(--size-small)/1.2 var(--sans); cursor: pointer; }
 .danger-btn:hover:enabled { filter: brightness(1.08); }
 .danger-btn:disabled { opacity: .55; cursor: default; }
+
+.danger-zone { display: flex; flex-direction: column; gap: 12px; }
+.danger-zone-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 16px 18px; border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line)); border-radius: 12px; background: var(--surface); }
+.danger-zone-row p { margin: 0; font-size: var(--size-small); }
+.danger-zone-confirm { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); border-radius: 12px; background: var(--surface); }
+.danger-zone-confirm p { margin: 0; font-size: var(--size-small); }
+.danger-zone-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.danger-zone-controls input { width: 220px; padding: 7px 11px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: var(--bg); color: var(--ink); font: 400 var(--size-small)/1.4 var(--mono); }
 
 /* My account: sign-in method rows. */
 .signin-methods { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px;

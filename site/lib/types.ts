@@ -41,7 +41,7 @@ export interface AgentSummary {
   toolsFrom?: Record<string, string>;
   skills: string[];
   /** `channels` is set for a routine only a message on those channels starts. */
-  routines: { id: string; description?: string; cron?: string; when?: string; timezone: string; model: string; code?: boolean; files: string[]; channels?: string[] }[];
+  routines: { id: string; description?: string; cron?: string; when?: string; timezone: string; model: string; code?: boolean; files: string[]; channels?: string[]; editable?: boolean; deletable?: boolean }[];
 }
 
 export interface RunRow {
@@ -270,6 +270,8 @@ export interface Way {
   missing?: string[];
   /** Whether somebody can sign in to it from the page. */
   signIn?: boolean;
+  /** Governance mode: `"shared"` (admin authenticates for all users) or `"per-user"` (each user authenticates themselves). */
+  auth?: "shared" | "per-user";
   /** How it was set up, as the agent's definition wrote it. Never a credential. */
   settings?: { name: string; value: string }[];
 }

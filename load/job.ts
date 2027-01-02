@@ -52,6 +52,8 @@ export interface JobConfig<
   cron?: string;
   /** The timezone for `cron`, like `"America/New_York"`. Daylight saving time is handled for you. Default: `"UTC"`. */
   timezone?: string;
+  /** Absolute path to an external workflow definition file (e.g. workflow.yaml), when loaded from a workflow directory. */
+  sourceFile?: string;
   /**
    * The model for this job, when it should not use the agent's model. A name
    * like `"anthropic/claude-haiku-4.5"`, or an AI SDK model like

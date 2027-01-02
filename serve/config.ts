@@ -815,6 +815,47 @@ export function addAgentIn(text: string, id: string, from: string): string {
   return `${listed.slice(0, after)}\n${line}${listed.slice(after)}`;
 }
 
+/** Removes an agent's import and its entry from `agents: [...]` in `chloe.config.ts`. */
+export function removeAgentIn(text: string, id: string): string {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const importRe = new RegExp(
+    `^import\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+from\\s+["']\\./agents/${escaped}/agent(?:\\.ts)?["'];?[ \\t]*\\r?\\n?`,
+    "m",
+  );
+  const match = importRe.exec(text);
+  if (!match) {
+    throw new InCode(`chloe.config.ts does not import ./agents/${id}/agent.ts in the standard way, so remove it in the file.`);
+  }
+  const varName = match[1];
+  let next = text.slice(0, match.index) + text.slice(match.index + match[0].length);
+
+  const config = configObject(next);
+  const list = config === undefined ? undefined : entries(next, config).find((one) => one.key === "agents");
+  if (!list || next[list.valueStart] !== "[") {
+    throw new InCode("chloe.config.ts has no agents: [...] array to remove from, so edit it in the file.");
+  }
+  const close = closing(next, list.valueStart);
+  const inside = next.slice(list.valueStart + 1, close);
+  const varRe = new RegExp(`\\b${varName}\\b`);
+  if (!varRe.test(inside)) {
+    throw new InCode(`chloe.config.ts does not list ${varName} inside agents: [...], so edit it in the file.`);
+  }
+  // Remove the identifier and its surrounding comma/whitespace cleanly.
+  const multiline = inside.includes("\n");
+  let cleaned: string;
+  if (multiline) {
+    cleaned = inside.replace(new RegExp(`^[ \\t]*${varName}[ \\t]*,?[ \\t]*\\r?\\n?`, "m"), "");
+  } else {
+    const items = inside
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && s !== varName);
+    cleaned = items.join(", ");
+  }
+  next = `${next.slice(0, list.valueStart + 1)}${cleaned}${next.slice(close)}`;
+  return next;
+}
+
 /** A key as written: plain when it can be, quoted when not. */
 const said = (key: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key));
 

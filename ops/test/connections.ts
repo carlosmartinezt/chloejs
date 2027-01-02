@@ -30,7 +30,7 @@ import { about, is } from "#chloe/ops/check";
   is("its tools are what the agent named, and no more", await toolsOf({ shopReadOrders: orders }), ["shopReadOrders"]);
   const reached = await connectionsOf({ id: "mail", model: "m", tools: { shopReadOrders: orders, again: orders } } as any);
   is("the setup page lists it once, with what is missing", reached.filter((one) => one.name === "shop"), [
-    { name: "shop", does: "The shop's orders.", needs: "agents.mail.shop", ready: false, missing: ["nobody has signed in to the shop"], signIn: true },
+    { name: "shop", does: "The shop's orders.", needs: "agents.mail.shop", ready: false, missing: ["nobody has signed in to the shop"], auth: "per-user", signIn: true },
   ]);
   const { signInOf } = await import("#chloe/serve/inside");
   const shopper = { id: "mail", model: "m", tools: { shopReadOrders: orders } } as any;

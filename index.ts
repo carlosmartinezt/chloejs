@@ -34,7 +34,7 @@ export { turn, type Result as TurnResult } from "./core/turn.ts";
 export { agentOf, type Call, type ChloeTool, type ToolContext, type Tools } from "./model/tool.ts";
 
 // An outside account or program a tool works through, for writing one of your own.
-export { NeedsSignIn, signInFolder, type Connection, type SignIn } from "./connections/connection.ts";
+export { NeedsSignIn, actingPerson, authModeOf, signInFolder, type Connection, type ConnectionAuth, type SignIn } from "./connections/connection.ts";
 export { asOwner, asPerson, personAsking } from "./core/person.ts";
 export { learnModels, UsageLimit, type Attachment } from "./model/model.ts";
 

@@ -27,7 +27,6 @@ import { NewPassword } from "./views/NewPassword.tsx";
 import { Routines } from "./views/Routines.tsx";
 import { Skills } from "./views/Skills.tsx";
 import { Abilities } from "./views/Abilities.tsx";
-import { Tools } from "./views/Tools.tsx";
 import { Help } from "./views/Help.tsx";
 import { Account } from "./views/Account.tsx";
 import { Appearance } from "./views/Appearance.tsx";
@@ -235,6 +234,7 @@ export function App() {
       fire={fire}
       cannot={given && !may(given, agent, "run") ? NOT_GIVEN : undefined}
       owner={!given}
+      onUpdated={() => void refresh()}
     />
   );
 
@@ -281,27 +281,26 @@ export function App() {
     );
   }
 
-  // Chat screen: full window with left conversation sidebar.
-  if (view.at === "chat" && mayHere) {
+  // Chat screen (and Routines inside the Chat shell): full window with left conversation sidebar.
+  if ((view.at === "chat" || view.at === "routines") && mayHere) {
     const settingsTarget: View | null = owner
       ? { at: "agent", agent: view.agent }
-      : given && allowed(given, { at: "routines", agent: view.agent })
-        ? { at: "routines", agent: view.agent }
-        : memories[0]
-          ? lastOf("memory", memories, view)
-          : reads
-            ? { at: "log", agent: may(given!, view.agent, "read") ? view.agent : undefined }
-            : null;
+      : memories[0]
+        ? lastOf("memory", memories, view)
+        : reads
+          ? { at: "log", agent: may(given!, view.agent, "read") ? view.agent : undefined }
+          : null;
     return (
       <>
         {viewing && <Viewing who={viewing.name || viewing.email} />}
         <Chat
           agent={view.agent}
-          thread={view.thread}
-          about={view.about}
+          thread={view.at === "chat" ? view.thread : undefined}
+          about={view.at === "chat" ? view.about : undefined}
           owner={owner}
           showRoutines={owner || Boolean(given && allowed(given, { at: "routines", agent: view.agent }))}
           readOnly={Boolean(viewing)}
+          pane={view.at === "routines" ? routinesOf(view.agent) : undefined}
           railTop={
             <>
               <Link to={{ at: "chat", agent: defaultAgent ?? view.agent }} className="mark" aria-label="Chloe">
@@ -349,7 +348,6 @@ export function App() {
           me={me}
           serves={serves}
           memories={memories}
-          routines={routines}
           reads={reads}
           busy={busy}
           trouble={trouble}
@@ -378,16 +376,19 @@ export function App() {
             {view.at === "purpose" && <Purpose agent={view.agent} />}
             {view.at === "skills" && <Skills agent={view.agent} />}
             {view.at === "prompt" && <SystemPrompt agent={view.agent} />}
-            {view.at === "routines" && routinesOf(view.agent)}
-            {view.at === "abilities" && <Abilities agent={view.agent} />}
-            {view.at === "tools" && <Tools agent={view.agent} />}
-            {view.at === "channels" && <Channels agent={view.agent} />}
+            {(view.at === "abilities" || view.at === "tools") && <Abilities agent={view.agent} />}
             {view.at === "connections" && <Connections agent={view.agent} />}
+            {view.at === "channels" && <Channels agent={view.agent} />}
             {view.at === "agent" && (
               <Agent
                 agent={agents.find((one) => one.id === view.agent)}
                 owner={me.owner}
                 onUpdated={() => void refresh()}
+                onDeleted={async (deletedId) => {
+                  await refresh();
+                  const remaining = agents.filter((one) => one.id !== deletedId);
+                  go(remaining[0] ? { at: "chat", agent: remaining[0].id } : { at: "home" });
+                }}
               />
             )}
             {view.at === "files" && <AgentFiles agent={view.agent} files={files} />}
@@ -421,7 +422,6 @@ function SettingsRail({
   me,
   serves,
   memories,
-  routines,
   reads,
   busy,
   trouble,
@@ -436,7 +436,6 @@ function SettingsRail({
   me: Me;
   serves: Serves;
   memories: AgentSummary[];
-  routines: AgentSummary[];
   reads: boolean;
   busy: number;
   trouble: string;
@@ -454,7 +453,6 @@ function SettingsRail({
           : view.at;
 
   const canMemory = Boolean(activeAgent && (!given || memories.some((one) => one.id === activeAgent)));
-  const canRoutines = Boolean(activeAgent && (!given || routines.some((one) => one.id === activeAgent)));
   const canLog = reads && Boolean(!given || !activeAgent || may(given, activeAgent, "read"));
   const logTarget: View = activeAgent && (!given || may(given, activeAgent, "read")) ? { at: "log", agent: activeAgent } : { at: "log" };
 
@@ -493,35 +491,21 @@ function SettingsRail({
                     <Icons.Eye />
                     <span>System Prompt</span>
                   </Link>
+                  <Link to={{ at: "abilities", agent: activeAgent }} current={on("abilities") || on("tools")}>
+                    <Icons.Look />
+                    <span>Abilities</span>
+                  </Link>
                   <Link to={{ at: "skills", agent: activeAgent }} current={on("skills")}>
                     <Icons.Card />
                     <span>Skills</span>
                   </Link>
-                  <Link to={{ at: "abilities", agent: activeAgent }} current={on("abilities")}>
-                    <Icons.Look />
-                    <span>Abilities</span>
-                  </Link>
-                  <Link to={{ at: "tools", agent: activeAgent }} current={on("tools")}>
-                    <Icons.Tool />
-                    <span>Tools</span>
-                  </Link>
-                </>
-              )}
-              {canRoutines && (
-                <Link to={{ at: "routines", agent: activeAgent }} current={on("routines")}>
-                  <Icons.Clock />
-                  <span>Routines</span>
-                </Link>
-              )}
-              {owner && (
-                <>
-                  <Link to={{ at: "channels", agent: activeAgent }} current={on("channels")}>
-                    <Icons.In />
-                    <span>Channels</span>
-                  </Link>
                   <Link to={{ at: "connections", agent: activeAgent }} current={on("connections")}>
                     <Icons.Out />
                     <span>Connections</span>
+                  </Link>
+                  <Link to={{ at: "channels", agent: activeAgent }} current={on("channels")}>
+                    <Icons.In />
+                    <span>Channels</span>
                   </Link>
                   <Link to={{ at: "files", agent: activeAgent }} current={on("files") || on("file")}>
                     <Icons.Folder />
@@ -739,7 +723,6 @@ function WhichAgent({
       className={fullWidth ? "which full" : "which"}
     >
       {[
-        { head: "Agents" } as Choice,
         ...all.map((one) => ({
           label: nameOf(one.id),
           run: () => pick(one.id),
@@ -831,11 +814,13 @@ function Agent({
   agent,
   owner,
   onUpdated,
+  onDeleted,
 }: {
   agent?: AgentSummary;
   /** The owner may change its fields; anybody else only sees them. */
   owner: boolean;
   onUpdated: () => void;
+  onDeleted?: (id: string) => Promise<void>;
 }) {
   const [name, setName] = useState(agent?.name ?? "");
   const [identity, setIdentity] = useState(agent?.identity ?? "");
@@ -848,6 +833,9 @@ function Agent({
   const [saved, setSaved] = useState(false);
   const [trouble, setTrouble] = useState("");
   const [modeBusy, setModeBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteTyped, setDeleteTyped] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!agent) return;
@@ -856,6 +844,8 @@ function Agent({
     setEffort(agent.effort ?? "");
     setStopSteps(agent.stopSteps ? String(agent.stopSteps) : "");
     setSaved(false);
+    setConfirmDelete(false);
+    setDeleteTyped("");
     setTrouble("");
   }, [agent?.id, agent?.name, agent?.identity, agent?.effort, agent?.stopSteps]);
 
@@ -1156,6 +1146,76 @@ function Agent({
         )}
         {trouble && <p className="bad">{trouble}</p>}
       </form>
+
+      {owner && (
+        <>
+          <hr className="section-rule" />
+          <section className="overview-section danger-zone">
+            <h2>Delete agent</h2>
+            {!confirmDelete ? (
+              <div className="danger-zone-row">
+                <p className="dim">
+                  Removes <code>{agent.id}</code> from <code>chloe.config.ts</code> and deletes its <code>agents/{agent.id}/</code> folder.
+                </p>
+                <button
+                  type="button"
+                  className="danger-link"
+                  onClick={() => {
+                    setConfirmDelete(true);
+                    setDeleteTyped("");
+                  }}
+                >
+                  Delete agent
+                </button>
+              </div>
+            ) : (
+              <div className="danger-zone-confirm">
+                <p className="bad">
+                  This permanently deletes <code>agents/{agent.id}/</code> and removes it from <code>chloe.config.ts</code>. Type <strong>{agent.id}</strong> to confirm.
+                </p>
+                <div className="danger-zone-controls">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={deleteTyped}
+                    placeholder={agent.id}
+                    onChange={(event) => setDeleteTyped(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="danger-btn"
+                    disabled={deleting || deleteTyped.trim() !== agent.id}
+                    onClick={async () => {
+                      setDeleting(true);
+                      setTrouble("");
+                      try {
+                        await api.deleteAgent(agent.id);
+                        await onDeleted?.(agent.id);
+                      } catch (error) {
+                        setTrouble((error as Error).message);
+                        setDeleting(false);
+                      }
+                    }}
+                  >
+                    {deleting ? "Deleting…" : "Confirm delete"}
+                  </button>
+                  <button
+                    type="button"
+                    className="plain"
+                    disabled={deleting}
+                    onClick={() => {
+                      setConfirmDelete(false);
+                      setDeleteTyped("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

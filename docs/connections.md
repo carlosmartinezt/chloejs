@@ -60,19 +60,28 @@ Then sign in, from either place:
 The model never sees the link or the code. The sign-in is saved as one file in
 the state folder, mode 600.
 
-**Each person signs in to their own.** The sign-in above is yours, for
-`connections.google.account`. Somebody you invited, or anybody else an agent
-answers, who asks for their mail gets a link of their own, approves with
-whichever Google account is theirs, and from then on their turns read that.
-Nobody else is ever lent yours. What the agent sends as itself (the email
-channel's mailbox, `email.provider` on Gmail, a tool that writes only to the
-addresses you gave it) always goes from yours.
+**Governance: per-user or shared.** Set `connections.google.auth` (or pick it on
+the Connections page) to choose who signs in:
+
+- **`"per-user"` (default).** Each person signs in to their own Google account.
+  The owner's sign-in is for `connections.google.account`. Somebody you invited,
+  or anybody else an agent answers, who asks for their mail gets a sign-in link
+  of their own right in chat, approves with whichever Google account is theirs,
+  and from then on their turns read that. Nobody else is ever lent yours.
+- **`"shared"`.** The admin signs in once for everyone. All users' turns run
+  through the admin's Google sign-in, still confined to whatever Gmail search,
+  calendar, or Drive folder the agent's tools are bound to.
+
+What the agent sends as itself (the email channel's mailbox, `email.provider`
+on Gmail, a tool that writes only to the addresses you gave it) always goes from
+the owner's account.
 
 | Setting | Default | What it controls |
 |---|---|---|
 | `connections.google.account` | none | The account that signs in. The mail tools read it, and the email channel on Gmail sends from it. |
 | `connections.google.client` | none | The client file from step 5: its path or its contents. A secret, so it comes from `.env`. |
 | `connections.google.callback` | `https://chloejs.org/connected` | Where Google sends you after you approve. |
+| `connections.google.auth` | `"per-user"` | `"per-user"` (each user signs in themselves, from chat or dashboard) or `"shared"` (admin signs in once for all users). |
 
 **What the sign-in may do.** Read and send mail, never delete it. Read
 calendar events and add them. Read files. If you untick one on Google's

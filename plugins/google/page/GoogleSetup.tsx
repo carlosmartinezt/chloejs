@@ -29,6 +29,7 @@ const google = {
 
 const CLIENT = "connections.google.client";
 const ACCOUNT = "connections.google.account";
+const AUTH = "connections.google.auth";
 const CONSOLE = "https://console.cloud.google.com";
 
 /**
@@ -92,13 +93,37 @@ export function GoogleSetup({ onAgent, done }: { onAgent?: boolean; done?: () =>
 
   const client = fields.find((one) => one.path === CLIENT);
   const named = fields.find((one) => one.path === ACCOUNT);
+  const authField = fields.find((one) => one.path === AUTH);
+  const authMode = authField?.value === "shared" ? "shared" : "per-user";
   const signedIn = Boolean(state?.ready);
   const key = client?.key ?? "CHLOE_CONNECTIONS_GOOGLE_CLIENT";
+
+  const governance = (
+    <div className="options">
+      <label>
+        <span className="name">Governance</span>
+        <select
+          value={authMode}
+          disabled={busy || authField?.written === "code"}
+          onChange={(event) => void save(AUTH, event.target.value)}
+        >
+          <option value="per-user">Each user signs in themselves (from chat or dashboard)</option>
+          <option value="shared">Admin signs in once for all users</option>
+        </select>
+        <span className="hint">
+          {authMode === "shared"
+            ? "Everyone uses the admin's Google sign-in, still limited to each agent's configured search/folder scope."
+            : "Each invited user or channel user signs in with their own Google account; the admin's sign-in is never shared."}
+        </span>
+      </label>
+    </div>
+  );
 
   if (signedIn && !open) {
     return (
       <div className="guide">
         <p className="empty">Signed in as {state?.account}.</p>
+        {governance}
         <span className="buttons">
           <SignIn name="google" again whole={google} done={finished} />
           <button className="small plain" onClick={() => setOpen(true)}>
@@ -208,6 +233,7 @@ export function GoogleSetup({ onAgent, done }: { onAgent?: boolean; done?: () =>
         </li>
       </ol>
       {trouble && <pre className="bad">{trouble}</pre>}
+      {governance}
       {signedIn && (
         <button className="small plain" onClick={() => setOpen(false)}>
           Close

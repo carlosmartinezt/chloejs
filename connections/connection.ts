@@ -10,11 +10,11 @@
 // sends back is caught by `receive()` before any model sees it. A connection in
 // an agent's own folder is the same shape and needs nothing from the runtime.
 //
-// **A connection somebody signs in to is that person's own.** The owner's
-// sign-in is never lent to anybody else: whoever is asking signs in to their
-// own account, and the connection keeps each sign-in in `signInFolder()`,
-// which is the person asking's. A connection set up with a key in the config
-// (Resend, an MCP server's token) has no sign-in and is everyone's.
+// **Governance: who signs in.** A connection is either `"per-user"` (each
+// person signs in to their own account, from a chat or the dashboard, kept in
+// `signInFolder()`) or `"shared"` (the admin signs in or sets a key once for
+// everyone). A connection with `signIn` defaults to `"per-user"`; one on a
+// key defaults to `"shared"`.
 
 import { join } from "node:path";
 
@@ -23,14 +23,38 @@ import { personAsking } from "#chloe/core/person";
 import type { Tools } from "#chloe/model/tool";
 
 /**
- * The folder a connection keeps its sign-in in, for whoever is asking: `name`
- * inside the state folder for the owner, and a folder of their own under its
- * `people/` for anybody else. Keep everything a person signed in to there,
- * and nothing of theirs anywhere else. Not made here.
+ * Who authenticates a connection:
+ * - `"shared"`: the admin authenticates once for all users.
+ * - `"per-user"`: each user authenticates themselves (from chat or dashboard).
  */
-export function signInFolder(name: string, person = personAsking()): string {
-  if (!person) return join(STATE, name);
-  const safe = person.toLowerCase().replace(/[^a-z0-9@._-]/g, "_").replace(/^\./, "_");
+export type ConnectionAuth = "shared" | "per-user";
+
+/** Resolves a connection's governance mode. Connections with `signIn` default to `"per-user"`, others to `"shared"`. */
+export function authModeOf(connection: Pick<Connection, "auth" | "signIn">): ConnectionAuth {
+  if (typeof connection.auth === "function") return connection.auth();
+  if (connection.auth) return connection.auth;
+  return connection.signIn ? "per-user" : "shared";
+}
+
+/**
+ * Whose credentials a connection should use right now: `undefined` (the owner/admin)
+ * when the connection is `"shared"`, otherwise whoever is asking (`personAsking()`).
+ */
+export function actingPerson(auth?: ConnectionAuth, person = personAsking()): string | undefined {
+  return auth === "shared" ? undefined : person;
+}
+
+/**
+ * The folder a connection keeps its sign-in in, for whoever is asking: `name`
+ * inside the state folder for the owner (or any `"shared"` connection), and a
+ * folder of their own under its `people/` for anybody else on a `"per-user"`
+ * connection. Keep everything a person signed in to there, and nothing of
+ * theirs anywhere else. Not made here.
+ */
+export function signInFolder(name: string, person = personAsking(), auth?: ConnectionAuth): string {
+  const who = actingPerson(auth, person);
+  if (!who) return join(STATE, name);
+  const safe = who.toLowerCase().replace(/[^a-z0-9@._-]/g, "_").replace(/^\./, "_");
   return join(STATE, name, "people", safe);
 }
 
@@ -89,6 +113,12 @@ export interface Connection {
   settings: string[];
   /** How a person signs in from a chat. Leave it out if they cannot sign in from a chat. */
   signIn?: SignIn;
+  /**
+   * Governance mode: `"shared"` (admin authenticates for all users) or `"per-user"`
+   * (each user authenticates themselves). May be a function when read from live settings.
+   * Defaults to `"per-user"` if `signIn` is present, otherwise `"shared"`.
+   */
+  auth?: ConnectionAuth | (() => ConnectionAuth);
   /**
    * Returns what is still missing before the connection works, one short
    * line each. Returns an empty list when it is ready. Shown on the dashboard

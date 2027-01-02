@@ -49,9 +49,9 @@ import { models, quickFor, UsageLimit } from "#chloe/model/model";
 import { clock, type Fired, ran } from "#chloe/core/clock";
 import { settings } from "#chloe/core/settings";
 import { answer, waitingOn, WrongArgs } from "#chloe/core/steps";
-import { asPerson } from "#chloe/core/person";
+import { asPerson, personAsking } from "#chloe/core/person";
 import { ReplyStopped, turn } from "#chloe/core/turn";
-import type { Connection } from "#chloe/connections/connection";
+import { authModeOf, type Connection } from "#chloe/connections/connection";
 import { neededBy, type ChloeTool, type Tools } from "#chloe/model/tool";
 import type { FileSent, FileToSend } from "#chloe/model/tools/chat";
 import { keepInMemory } from "#chloe/services/receivedService";
@@ -554,7 +554,12 @@ async function handle(agent: Agent, message: Incoming, rules: Rules, whileWorkin
     return { ...bound(agent, message, picking), steps: 0, cost: 0 };
   }
 
-  const signingIn = text && !rules.guests && !rules.job ? neededBy(agent).find((one) => one.signIn?.answers(text)) : undefined;
+  const signingIn =
+    text && !rules.guests && !rules.job
+      ? [...new Set([...neededBy(agent), ...(agent.connections ?? [])])].find(
+          (one) => (authModeOf(one) === "per-user" || !personAsking()) && one.signIn?.answers(text),
+        )
+      : undefined;
   if (signingIn) return during(working, () => signedIn(agent, message, signingIn, rules, whileWorking));
 
   const waiting = text ? waitingOn(`${channel}:${message.chat}`, agent.id) : undefined;

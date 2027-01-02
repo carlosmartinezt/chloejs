@@ -214,9 +214,12 @@ export const api = {
   agents: () => call<AgentSummary[]>("/agents"),
   /** Makes an agent. Answers once it is listed. */
   makeAgent: (agent: { id: string; name: string; model?: string }) => call<{ id: string }>("/agents", agent),
+  /** Removes an agent from chloe.config.ts and deletes its agents/<id>/ folder. */
+  deleteAgent: (id: string) => call<{ deleted: string }>(`/agents/${id}/delete`, {}),
   agent: (id: string) => call<AgentSummary>(`/agents/${id}`),
-  /** The models somebody may pick for that agent. */
-  models: (agent: string) => call<{ model: string; route: string }[]>(`/models?agent=${encodeURIComponent(agent)}`),
+  /** The models somebody may pick (for that agent, or globally when omitted). */
+  models: (agent?: string) =>
+    call<{ model: string; route: string }[]>(agent ? `/models?agent=${encodeURIComponent(agent)}` : "/models"),
   /** Changes the model in the agent's agent.ts, and whether it is on Auto or Best available. */
   ownModel: (agent: string, change: { model?: string; auto?: boolean; best?: boolean }) => call<AgentSummary>(`/agents/${agent}/own-model`, change),
   /** Changes the name, identity, effort, or stopWhen step count in the agent's agent.ts. */
@@ -237,6 +240,51 @@ export const api = {
   fire: (agent: string, routine: string) => call<unknown>(`/agents/${agent}/routine/${routine}`, {}),
   /** Runs a routine as a trial and answers when it ends, with what it held back. */
   tryOut: (agent: string, routine: string) => call<Trial>(`/agents/${agent}/trial/${routine}`, {}),
+  /** Read a routine's structured fields and prompt/code source for editing. */
+  readRoutine: (agent: string, routine: string) =>
+    call<{
+      kind: "prompt" | "code" | "workflow";
+      id: string;
+      path: string;
+      description: string;
+      cron: string;
+      timezone: string;
+      model: string;
+      effort: string;
+      prompt: string;
+      code: string;
+      deletable: boolean;
+    }>(`/agents/${agent}/routines/file?routine=${encodeURIComponent(routine)}`),
+  createRoutine: (
+    agent: string,
+    routine: {
+      id: string;
+      kind?: "prompt" | "code";
+      description?: string;
+      cron?: string;
+      timezone?: string;
+      model?: string;
+      effort?: string;
+      prompt?: string;
+      code?: string;
+    },
+  ) => call<{ path: string; agent: AgentSummary }>(`/agents/${agent}/routines`, routine),
+  updateRoutine: (
+    agent: string,
+    routine: {
+      routine: string;
+      id?: string;
+      description?: string;
+      cron?: string;
+      timezone?: string;
+      model?: string;
+      effort?: string;
+      prompt?: string;
+      code?: string;
+    },
+  ) => call<{ path: string; agent: AgentSummary }>(`/agents/${agent}/routines/update`, routine),
+  deleteRoutine: (agent: string, path: string) =>
+    call<{ deleted: string; agent: AgentSummary }>(`/agents/${agent}/routines/delete`, { path }),
   files: (agent: string) => call<Entry[]>(`/agents/${agent}/files`),
   /** `path` is the file the words are in, when they are in one and not written into the agent's definition. */
   purpose: (agent: string) => call<{ text: string; path?: string }>(`/agents/${agent}/purpose`),

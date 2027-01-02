@@ -24,7 +24,7 @@ import { afterRun, beforeRun } from "#chloe/services/historyService";
 import { canReach, deliver } from "#chloe/services/messageService";
 import { madeFolderOf } from "#chloe/services/receivedService";
 import { chatAsk, chatSendFile, sendingScripts, type FileSent, type FileToSend } from "#chloe/model/tools/chat";
-import { NeedsSignIn } from "#chloe/connections/connection";
+import { NeedsSignIn, authModeOf } from "#chloe/connections/connection";
 import type { Reply } from "#chloe/load/plugin";
 import { PLUGINS } from "#chloe/plugins/index";
 
@@ -744,6 +744,9 @@ function addressIn(line: string): string {
 async function signInReply(tools: Tools, needed: { connection: string; why: string }, canAnswer: boolean): Promise<string | undefined> {
   const connection = connectionsUsed(tools).find((one) => one.name === needed.connection);
   if (!canAnswer || !connection?.signIn) return undefined;
+  if (authModeOf(connection) === "shared" && personAsking()) {
+    return `${needed.why} This connection is shared by the admin, so an admin needs to sign in from the dashboard or their own chat.`;
+  }
   const started = await connection.signIn.start();
   return [needed.why, started.say, started.link && `[Open the sign-in page](${started.link})`].filter(Boolean).join("\n\n");
 }

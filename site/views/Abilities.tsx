@@ -2,15 +2,14 @@ import { useEffect, useState } from "react";
 
 import { api, missing } from "../lib/api.ts";
 import { nameOf } from "../lib/format.ts";
-import { Link } from "./components/Link.tsx";
+import type { AgentAbility, AgentTool } from "../lib/types.ts";
 import { Options } from "./components/Options.tsx";
 import { Each, Switch } from "./components/ToolList.tsx";
-import type { AgentAbility, AgentTool } from "../lib/types.ts";
 
 /**
- * Everything chloe brings an agent, built in: the tools every agent has with
- * nothing to switch, and each ability with its switch and its fields. What you
- * set up yourself, your own tools and your connections', is on the Tools page.
+ * Built-in capabilities (memory, scripts, folders, web, self-improvement),
+ * custom tools declared in `agent.ts`, and always-on tools. External
+ * authenticated integrations live under Connections.
  */
 export function Abilities({ agent }: { agent: string }) {
   const [tools, setTools] = useState<AgentTool[] | null>(null);
@@ -37,7 +36,6 @@ export function Abilities({ agent }: { agent: string }) {
     setBusy(key);
     setTrouble("");
     try {
-      // The agent as it now loads: asking again now could still find the one before.
       const now = await save();
       setAbilities(now.abilities);
       setTools(now.tools);
@@ -47,8 +45,10 @@ export function Abilities({ agent }: { agent: string }) {
       setBusy("");
     }
   };
+
   const flipAbility = (ability: AgentAbility, on: boolean) => flip(ability.name, () => api.setAbility(agent, { name: ability.name, on }));
   const fillIn = (ability: AgentAbility, set: Record<string, unknown>) => flip(ability.name, () => api.setAbility(agent, { name: ability.name, set }));
+
   const flipTool = async (tool: AgentTool) => {
     setBusy(tool.name);
     setTrouble("");
@@ -61,7 +61,16 @@ export function Abilities({ agent }: { agent: string }) {
     }
   };
 
-  const from = (source: string) => (tools ?? []).filter((tool) => tool.from === source);
+  const from = (source?: string) => (tools ?? []).filter((tool) => tool.from === source);
+  const builtInAbilities = abilities.filter((one) => !one.needs);
+  const customTools = from(undefined);
+  const extraSources = [
+    ...new Set(
+      (tools ?? [])
+        .map((tool) => tool.from)
+        .filter((one): one is string => !!one && one !== "always" && !one.startsWith("abilities.") && !one.startsWith("connection ")),
+    ),
+  ].sort();
 
   return (
     <>
@@ -69,14 +78,57 @@ export function Abilities({ agent }: { agent: string }) {
         <h1>Abilities</h1>
       </div>
       <p className="empty">
-        Everything {nameOf(agent)} comes with, built into chloe. A switch changes <code>agent.ts</code>, and the agent is
-        loaded again with the change. What you set up yourself is under Tools.
+        Built-in capabilities and custom tools for {nameOf(agent)}. A switch changes <code>agent.ts</code> and reloads the agent.
+        External accounts and integrations are under Connections.
       </p>
       {trouble && <p className="empty frame bad">{trouble}</p>}
       {tools === null && !trouble && <p className="dim">Loading</p>}
 
       {tools && (
         <>
+          <h2>Built-in capabilities</h2>
+          <ul className="ways tools">
+            {builtInAbilities.map((ability) => {
+              const gear = from(`abilities.${ability.name}`);
+              const lit = ability.on && !(gear.length > 0 && gear.every((tool) => !tool.on));
+              return (
+                <li key={ability.name} className={lit ? "" : "off"}>
+                  <span className="line">
+                    <b>{ability.label}</b>
+                    <Switch on={lit} saving={busy === ability.name} disabled={busy !== ""} flip={() => flipAbility(ability, !lit)} />
+                  </span>
+                  <span className="does">{ability.does}</span>
+                  <Each tools={gear} busy={busy} flip={ability.on ? flipTool : undefined} />
+                  {ability.on && ability.fields && <Options fields={ability.fields} busy={busy !== ""} save={(set) => fillIn(ability, set)} />}
+                </li>
+              );
+            })}
+          </ul>
+
+          {(customTools.length > 0 || extraSources.length > 0) && (
+            <>
+              <h2>Custom tools</h2>
+              <ul className="ways tools">
+                {customTools.length > 0 && (
+                  <li>
+                    <span className="line">
+                      <b>Declared in agent.ts</b>
+                    </span>
+                    <Each tools={customTools} busy={busy} flip={flipTool} />
+                  </li>
+                )}
+                {extraSources.map((source) => (
+                  <li key={source}>
+                    <span className="line">
+                      <b>{source}</b>
+                    </span>
+                    <Each tools={from(source)} busy={busy} flip={flipTool} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
           <h2>Always on</h2>
           <p className="empty">
             Every agent has these, with nothing to switch: reading its own files and skills and, when you are the one
@@ -86,31 +138,6 @@ export function Abilities({ agent }: { agent: string }) {
             <li>
               <Each tools={from("always")} busy={busy} />
             </li>
-          </ul>
-
-          <h2>Switched on or off</h2>
-          <ul className="ways tools">
-            {abilities.map((ability) => {
-              const gear = from(`abilities.${ability.name}`);
-              // The group and its tools agree: with every one of its tools switched off, it reads off.
-              const lit = ability.on && !(gear.length > 0 && gear.every((tool) => !tool.on));
-              return (
-                <li key={ability.name} className={lit ? "" : "off"}>
-                  <span className="line">
-                    <b>{ability.label}</b>
-                    <Switch on={lit} saving={busy === ability.name} disabled={busy !== ""} flip={() => flipAbility(ability, !lit)} />
-                  </span>
-                  <span className="does">{ability.does}</span>
-                  {ability.needs && ability.needs.missing.length > 0 && (
-                    <span className="needs">
-                      Needs {ability.needs.name}: {ability.needs.missing.join(" ")} <Link to={{ at: "connections", agent }}>Connections</Link>
-                    </span>
-                  )}
-                  <Each tools={gear} busy={busy} flip={ability.on ? flipTool : undefined} />
-                  {ability.on && ability.fields && <Options fields={ability.fields} busy={busy !== ""} save={(set) => fillIn(ability, set)} />}
-                </li>
-              );
-            })}
           </ul>
         </>
       )}

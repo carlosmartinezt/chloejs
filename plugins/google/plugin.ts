@@ -92,6 +92,14 @@ declare module "#chloe/core/settings" {
        * the Google Cloud console.
        */
       callback: string;
+      /**
+       * Governance: who authenticates Google.
+       * - `"per-user"` (default): each user signs in to their own Google account
+       *   (from chat or dashboard). The owner's sign-in is never lent to others.
+       * - `"shared"`: the admin authenticates once for all users. Every user's
+       *   tools run through the admin's Google sign-in, bounded by each tool's scope.
+       */
+      auth: "per-user" | "shared";
     };
   }
   interface EmailProviders {
@@ -142,9 +150,9 @@ export interface GoogleDriveAbility {
 export const google: Plugin = {
   name: "google",
   settings: {
-    defaults: { connections: { google: { account: "", client: "", callback: "" } } },
+    defaults: { connections: { google: { account: "", client: "", callback: "", auth: "per-user" } } },
     keys: ["connections.google.client"],
-    oneOf: { "email.provider": ["gmail"] },
+    oneOf: { "email.provider": ["gmail"], "connections.google.auth": ["per-user", "shared"] },
     checks: {
       "connections.google.client": (said) =>
         typeof said === "string" || (!!said && typeof said === "object" && !Array.isArray(said)) ? "" : "is the client file, its path, or its contents as one string.",
