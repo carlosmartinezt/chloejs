@@ -70,7 +70,7 @@ function render(message: Message, names: Map<string, string>, native: string | u
       const asked = (message.tool_calls ?? []).map((c) => {
         const args = parsedArguments(c.function.arguments);
         const { path, ...rest } = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
-        const short = Object.entries(rest).map(([key, value]) => `${key} ${briefly(value)}`);
+        const short = Object.entries(rest).map(([key, value]) => `${key} ${briefly(value, key)}`);
         return `(you used ${native}${c.function.name}${typeof path === "string" ? ` on ${path}` : ""}${short.length ? `, ${short.join(", ")}` : ""})`;
       });
       return [`[you]`, message.content, ...asked].filter(Boolean).join("\n");
@@ -86,10 +86,25 @@ function render(message: Message, names: Map<string, string>, native: string | u
   return `[${message.role}]\n${message.content}`;
 }
 
-/** One argument of a past call as a transcript says it: a short value whole, anything longer or not plain as "(...)". */
-function briefly(value: unknown): string {
+/** Argument keys whose text is a command or query the model needs to recognise later, not a file payload. */
+const PREVIEW_KEYS = new Set(["command", "query", "url"]);
+/** Max characters kept for a single-line preview of a command/query argument. */
+const PREVIEW_LIMIT = 280;
+
+/**
+ * One argument of a past call as a transcript says it: a short value whole,
+ * a command/query collapsed to a single-line preview so the model remembers
+ * what it already ran, and anything else long or multiline as "(...)".
+ */
+function briefly(value: unknown, key?: string): string {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (typeof value === "string" && value.length <= 60 && !value.includes("\n")) return JSON.stringify(value);
+  if (typeof value === "string") {
+    if (value.length <= 60 && !value.includes("\n")) return JSON.stringify(value);
+    if (key && PREVIEW_KEYS.has(key)) {
+      const oneLine = value.replace(/\s+/g, " ").trim();
+      return JSON.stringify(oneLine.length <= PREVIEW_LIMIT ? oneLine : `${oneLine.slice(0, PREVIEW_LIMIT - 3)}...`);
+    }
+  }
   return "(...)";
 }
 

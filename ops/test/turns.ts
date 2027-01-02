@@ -972,5 +972,49 @@ import { agentFor, answers, asked, codeJob, db, lastAsked, lastEffort, lastTools
   answers.push(wants(call("wander")), wants(call("wander")));
   const alone = await turn({ agent: tired, prompt: "Find it.", source: "schedule", job: "looking" });
   is("out of steps with nobody waiting is still a failure", row(alone.runId).error, "Stopped after 2 steps without finishing.");
+
+  let ranCmds: string[] = [];
+  const shellRun = Object.assign(
+    tool({
+      description: "Run shell.",
+      inputSchema: z.object({ command: z.string(), cwd: z.string().optional() }),
+      execute: ({ command }) => {
+        ranCmds.push(command);
+        return { exitCode: 0, stdout: "" };
+      },
+    }),
+    { kind: "run" as const },
+  );
+  const shellAgent = { ...agentFor(job), tools: { shellRun, note } };
+  answers.push(
+    wants(call("shellRun", { command: "ls /var/log/caddy\n" })),
+    wants(call("shellRun", { command: "ls   /var/log/caddy" })),
+    wants(call("shellRun", { command: "ls /var/log/caddy" })),
+    wants(call("shellRun", { command: "ls /var/log/caddy" })),
+    "Already checked.",
+  );
+  const shellLoop = await turn({ agent: shellAgent, prompt: "Check logs.", source: "chat", thread: "test/repeats-shell" });
+  is("repeated read-only shell commands are refused and stop the loop", [ranCmds, lastAsked.at(-1)?.content, shellLoop.text], [["ls /var/log/caddy\n"], ANSWER_NOW, "Already checked."]);
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const slowRead = Object.assign(
+    tool({
+      description: "Slow read.",
+      inputSchema: z.object({ id: z.string() }),
+      execute: async ({ id }) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 40));
+        inFlight--;
+        return `done:${id}`;
+      },
+    }),
+    { kind: "read" as const },
+  );
+  const parallelAgent = { ...agentFor(job), tools: { slowRead } };
+  answers.push(wants(call("slowRead", { id: "1" }), call("slowRead", { id: "2" }), call("slowRead", { id: "3" })), "All three.");
+  const par = await turn({ agent: parallelAgent, prompt: "Read three.", source: "chat", thread: "test/parallel-1" });
+  is("independent tool calls in one step run in parallel and preserve order", [maxInFlight > 1, par.calls.map((c) => c.output)], [true, ["done:1", "done:2", "done:3"]]);
   answers.length = 0;
 }

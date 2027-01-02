@@ -22,7 +22,7 @@ import { asText, copiedTranscript, invoke, TOOL_SERVER } from "./cli.ts";
 import { TryAgain, type Answer, type Ask, type ToolCall } from "#chloe/model/model";
 
 /** How long the CLI goes without asking for another tool before it is stopped, in ms. It asks for several one straight after another. */
-const NO_MORE_CALLS = 1000;
+const NO_MORE_CALLS = 300;
 
 /** "openai/gpt-6-luna" is "gpt-6-luna" to the CLI. Another provider is refused here rather than by the CLI. */
 export function codexModel(model: string): string {

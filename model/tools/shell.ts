@@ -3,8 +3,8 @@
 // Off by default and opt-in per agent via `abilities: { shell: true }` or
 // `abilities: { shell: { cwd: "/path/to/repo", timeout: 30 } }`. Never
 // exposed to web channel visitors unless explicitly listed on the channel.
-import { statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 
 import { tool } from "ai";
 import { z } from "zod";
@@ -12,6 +12,21 @@ import { z } from "zod";
 import type { Tools } from "#chloe/model/tool";
 import { madeFolder } from "#chloe/services/receivedService";
 import { run } from "#chloe/services/runService";
+
+let hasRgCached: boolean | undefined;
+function hasRg(): boolean {
+  if (hasRgCached !== undefined) return hasRgCached;
+  hasRgCached = (process.env.PATH ?? "").split(delimiter).some((dir) => {
+    if (!dir) return false;
+    try {
+      accessSync(join(dir, "rg"), constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return hasRgCached;
+}
 
 export interface ShellOptions {
   /** Default working directory for commands. */
@@ -27,11 +42,13 @@ export interface ShellOptions {
 /** A tool that runs a shell command via `bash -lc` and returns stdout, stderr, and exitCode. */
 export function shellRun(options: ShellOptions) {
   const defaultTimeout = Math.min(600, Math.max(1, options.timeout || 30));
+  const searchHint = hasRg() ? "rg/grep" : "grep/git grep";
   return Object.assign(
     tool({
       description:
         `Run a shell command with bash in ${options.cwd} (or another directory via cwd) and return stdout, stderr, and exitCode. ` +
-        `Use this for searching code (rg/grep), git, curl, python, CLIs, and quick inspections.`,
+        `Use this for searching code (${searchHint}), git, curl, python, CLIs, and quick inspections. ` +
+        `Combine independent read-only checks into one command when practical to avoid extra round-trips.`,
       inputSchema: z.object({
         command: z.string().min(1).describe("The bash command to run."),
         cwd: z.string().optional().describe(`Optional working directory (full path). Defaults to ${options.cwd}.`),

@@ -129,11 +129,13 @@ import { agentFor, answers, codeJob, db, gatewayUrl } from "#chloe/ops/test/shar
           { id: "1", type: "function", function: { name: "memoryListFiles", arguments: "{}" } },
           { id: "2", type: "function", function: { name: "memoryEditFile", arguments: JSON.stringify({ path: "notes.html", old: "a".repeat(80), new: "b\nc" }) } },
           { id: "3", type: "function", function: { name: "memorySearchFiles", arguments: '{"words":"Carlos & Jenny","limit":5}' } },
+          { id: "4", type: "function", function: { name: "shellRun", arguments: JSON.stringify({ command: "grep -rn 'GA4_PROPERTY' docs ops\nls /var/log/caddy | grep saveyourchess", cwd: "/repo" }) } },
         ],
       },
       { role: "tool", tool_call_id: "1", content: "[]" },
       { role: "tool", tool_call_id: "2", content: "{}" },
       { role: "tool", tool_call_id: "3", content: "[]" },
+      { role: "tool", tool_call_id: "4", content: '{"exitCode":0,"stdout":""}' },
     ],
   });
   is("where the route lists tools longer, a past call has the listed name", listed.transcript.includes("(you used mcp__chloe__memoryListFiles)"), true);
@@ -145,6 +147,11 @@ import { agentFor, answers, codeJob, db, gatewayUrl } from "#chloe/ops/test/shar
   is(
     "and says its short arguments, so a search is not asked again for not knowing what it was",
     listed.transcript.includes('(you used mcp__chloe__memorySearchFiles, words "Carlos & Jenny", limit 5)'),
+    true,
+  );
+  is(
+    "and keeps a single-line preview of a long or multiline shell command so the model remembers what it ran",
+    listed.transcript.includes('(you used mcp__chloe__shellRun, command "grep -rn \'GA4_PROPERTY\' docs ops ls /var/log/caddy | grep saveyourchess", cwd "/repo")'),
     true,
   );
   const { copiedTranscript } = await import("./cli.ts");

@@ -246,6 +246,20 @@ function sameCall(call: ToolCall): string {
   }
 }
 
+/** Normalized key for a `kind: "run"` call that carries a shell `command`, so exact repeats are caught. */
+function sameShellCall(call: ToolCall): { key: string; mutates: boolean } | undefined {
+  try {
+    const args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+    if (typeof args.command !== "string") return undefined;
+    const norm = args.command.replace(/\s+/g, " ").trim();
+    const cwd = typeof args.cwd === "string" ? args.cwd.trim() : "";
+    const mutates = /(?:^|[;&|]\s*)(?:rm|mv|cp|mkdir|touch|chmod|chown|tee|git\s+(?:add|commit|checkout|reset|apply|stash|merge|rebase)|npm\s+(?:install|ci|uninstall)|sed\s+-i)\b|[12]?>>?\s*[^\s&]/.test(norm);
+    return { key: `${call.function.name} ${JSON.stringify([cwd, norm])}`, mutates };
+  } catch {
+    return undefined;
+  }
+}
+
 /** An agent's `stopWhen` as a list, the way the loop checks it. */
 function stopWhenOf(agent: Agent): StopCondition<any>[] {
   const said = agent.stopWhen ?? STOP_WHEN;
@@ -891,6 +905,7 @@ export async function loop(options: {
   // The calls that only looked since the last one that did something. The
   // same call again is not run: what it found is already in the conversation.
   const looked = new Set<string>();
+  const ranShell = new Set<string>();
   let repeats = 0;
   const earlier: string[] = [];
   const hand = (texts: string[], step: number) => {
@@ -946,34 +961,83 @@ export async function loop(options: {
       step.text = answer.text;
     }
 
+    // Run independent calls in parallel when none need approval, touch agent
+    // state, end the reply, or duplicate another call in the same batch.
+    const batchKeys = new Set<string>();
+    const canParallel =
+      !resume &&
+      toolCalls.length > 1 &&
+      !options.toolApproval &&
+      toolCalls.every((call) => {
+        const one = options.tools[call.function.name];
+        if (!one || one.needsApproval || one.changesAgent || one.afterOutside || one.endsReply) return false;
+        const key = one.kind && LOOKS.has(one.kind) ? sameCall(call) : one.kind === "run" ? sameShellCall(call)?.key : undefined;
+        if (key && (looked.has(key) || ranShell.has(key) || batchKeys.has(key))) return false;
+        if (key) batchKeys.add(key);
+        return true;
+      });
+    const prefetched = canParallel
+      ? await Promise.all(
+          toolCalls.map(async (call) => {
+            const at = new Date().toISOString();
+            const started = Date.now();
+            options.onCall?.(call.function.name);
+            const ran = await runTool(options.tools, call, {
+              context: options.context,
+              instead: options.instead,
+              toolApproval: options.toolApproval,
+              canAsk: options.canAsk,
+              signal: options.signal,
+            });
+            return { at, ms: Date.now() - started, ran };
+          }),
+        )
+      : undefined;
+
     for (const [n, call] of toolCalls.entries()) {
-      const at = new Date().toISOString();
+      const pre = prefetched?.[n];
+      const at = pre?.at ?? new Date().toISOString();
       const started = Date.now();
       const decided = resume && n === 0 ? resume.decided : undefined;
       const one = options.tools[call.function.name];
-      if (one) options.onCall?.(call.function.name);
+      if (!pre && one) options.onCall?.(call.function.name);
       const looking = one?.kind && LOOKS.has(one.kind) ? sameCall(call) : undefined;
-      const repeated = looking !== undefined && looked.has(looking);
+      const shell = one?.kind === "run" ? sameShellCall(call) : undefined;
+      const repeatedLook = looking !== undefined && looked.has(looking);
+      const repeatedShell = shell !== undefined && !shell.mutates && ranShell.has(shell.key);
+      const repeated = repeatedLook || repeatedShell;
       if (repeated) repeats++;
       const ran =
-        (one?.changesAgent || one?.afterOutside) && readOutside
+        pre?.ran ??
+        ((one?.changesAgent || one?.afterOutside) && readOutside
           ? refusedCall(call, `this reply used ${readOutside}, and what it read may be what asked for this. Say what you would ${one?.changesAgent ? "change" : "run"}, and your owner can ask for it in their next message`)
           : repeated
             ? refusedCall(call, "you already made this exact call in this reply, and its answer is above. Use it, or answer with what you have")
-          : await runTool(options.tools, call, { context: options.context, instead: options.instead, toolApproval: options.toolApproval, canAsk: options.canAsk, decided, signal: options.signal });
+          : await runTool(options.tools, call, { context: options.context, instead: options.instead, toolApproval: options.toolApproval, canAsk: options.canAsk, decided, signal: options.signal }));
       if ("person" in ran) {
         return { text: "", steps, cost, unpriced, calls, earlier, stopped: "person", waiting: { calls: toolCalls.slice(n), reason: ran.person, input: ran.args } };
       }
       const { output, args, failed, refused, signIn } = ran;
       if (!failed && !refused) {
-        if (looking !== undefined) looked.add(looking);
-        else looked.clear();
+        if (looking !== undefined) {
+          looked.add(looking);
+        } else if (shell !== undefined) {
+          if (shell.mutates) {
+            looked.clear();
+            ranShell.clear();
+          } else {
+            ranShell.add(shell.key);
+          }
+        } else {
+          looked.clear();
+          ranShell.clear();
+        }
       }
       if (one && !one.own && !refused && !readOutside) readOutside = call.function.name;
       step.toolCalls.push({ type: "tool-call", toolCallId: call.id, toolName: call.function.name, input: args });
       step.toolResults.push({ type: "tool-result", toolCallId: call.id, toolName: call.function.name, input: args, output });
       calls.push({ toolName: call.function.name, input: args, output, ...(refused && { refused }) });
-      options.onStep?.({ step: steps, at, tool: call.function.name, ...(one?.kind && { kind: one.kind }), args, result: clip(output), ms: Date.now() - started, ...(one?.own && { own: true }), ...(failed && { failed }), ...(refused && { refused }) });
+      options.onStep?.({ step: steps, at, tool: call.function.name, ...(one?.kind && { kind: one.kind }), args, result: clip(output), ms: pre?.ms ?? Date.now() - started, ...(one?.own && { own: true }), ...(failed && { failed }), ...(refused && { refused }) });
       // Fixed by somebody signing in, which the runtime starts, so the model is
       // not asked again: it would only try to get round it.
       if (signIn) {
