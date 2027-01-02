@@ -12,7 +12,7 @@ import { modelChoices, modelName, shortChoices, type Offered } from "../lib/mode
 import { Card, Prompt } from "./Log.tsx";
 import { go, href } from "../lib/route.ts";
 import { copy } from "../lib/copy.ts";
-import { chatWidth, lastChat, setChatWidth, setLastChat, setTyped, typed } from "../lib/prefs.ts";
+import { chatWidth, setChatWidth, setLastChat, setTyped, typed } from "../lib/prefs.ts";
 import { ideasFor, ideasFrom } from "../lib/ideas.ts";
 import { Collapse } from "./components/Collapse.tsx";
 import { Pick, type Option } from "./components/Pick.tsx";
@@ -164,7 +164,25 @@ type Section = number | "pinned" | null;
  * nothing else. `railTop` and `railFoot` go at the two ends of the list of conversations:
  * this page has no bar, so what the bar holds elsewhere is there.
  */
-export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, railFoot }: { agent: string; thread?: string; about?: string; owner: boolean; readOnly?: boolean; railTop?: ReactNode; railFoot?: ReactNode }) {
+export function Chat({
+  agent,
+  thread: asked,
+  about,
+  owner,
+  showRoutines = owner,
+  readOnly,
+  railTop,
+  railFoot,
+}: {
+  agent: string;
+  thread?: string;
+  about?: string;
+  owner: boolean;
+  showRoutines?: boolean;
+  readOnly?: boolean;
+  railTop?: ReactNode;
+  railFoot?: ReactNode;
+}) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [listed, setListed] = useState(false);
   const [thread, setThread] = useState("");
@@ -207,9 +225,10 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
   const [now, setNow] = useState(Date.now());
   const [summary, setSummary] = useState<AgentSummary | null>(null);
   const [offered, setOffered] = useState<Offered[]>([]);
-  // Words that narrow the list of conversations, and whether the box for them is open.
+  // Search popup state: open/closed, query, and highlighted result index.
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
+  const [searchPick, setSearchPick] = useState(0);
   const [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const [sharing, setSharing] = useState<{ x: number; y: number } | null>(null);
   // Up to three things to ask under an empty box, chosen as the agent opens.
@@ -295,21 +314,26 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
     }
   }
 
-  // The conversation in the address, or a new one. Picking one puts it in the
-  // address, so a reload comes back to it. Coming back to chat with none in
-  // the address opens the one that was open last, which is a new one when
-  // that was.
+  // Cmd/Ctrl+K opens the search popup from anywhere in chat.
   useEffect(() => {
-    const back = asked || about || readOnly ? "" : lastChat(agent);
-    if (back) {
-      window.history.replaceState({ at: "chat", agent, thread: back }, "", href({ at: "chat", agent, thread: back }));
-      window.dispatchEvent(new PopStateEvent("popstate"));
-      return;
-    }
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearching((open) => !open);
+        setSearch("");
+        setSearchPick(0);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // The conversation in the address, or a fresh new chat.
+  useEffect(() => {
     if (!readOnly) setLastChat(agent, asked ?? "");
     setThread(asked ?? freshThread(agent));
     setFile(about ?? "");
-  }, [agent, asked, about]);
+  }, [agent, asked, about, readOnly]);
 
   /** Start again, leaving what was said, and anything written and not sent, where it is. */
   function newChat() {
@@ -704,7 +728,23 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
   }
 
   const looked = search.trim().toLowerCase();
-  const shown = threads.filter((one) => (archived || !one.archived) && (!looked || (one.label ?? threadName(one.thread)).toLowerCase().includes(looked)));
+  const shown = threads.filter((one) => archived || !one.archived);
+  const searchResults = threads.filter((one) => {
+    if (!looked) return !one.archived;
+    const label = (one.label ?? "").toLowerCase();
+    const raw = threadName(one.thread).toLowerCase();
+    const fallback = called(one).toLowerCase();
+    return label.includes(looked) || raw.includes(looked) || fallback.includes(looked);
+  });
+  const closeSearch = () => {
+    setSearching(false);
+    setSearch("");
+    setSearchPick(0);
+  };
+  const openSearchResult = (one: Thread) => {
+    closeSearch();
+    go({ at: "chat", agent, thread: one.thread });
+  };
   const pinnedOf = (from: Thread[]) => byPlace(from.filter((one) => one.pinned));
   const groupedOf = (from: Thread[], group: number) => byPlace(from.filter((one) => !one.pinned && one.group === group));
   const pinned = pinnedOf(shown);
@@ -828,7 +868,7 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
           .join(" ") || undefined
       }
       {...(section !== null && dropBeside(one, section))}
-      draggable={!readOnly && naming !== one.thread && !looked}
+      draggable={!readOnly && naming !== one.thread}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("text/plain", one.label || called(one));
@@ -921,43 +961,30 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
         }}
       >
         <Collapse closeOn={thread} label="Past conversations">
-          <div className="rail-top">
-            {railTop}
+          <div className="rail-top">{railTop}</div>
+          <div className="rail-actions">
             <button
-              className="plain find"
-              title="Search chats"
-              aria-label="Search chats"
-              aria-pressed={searching}
+              className="rail-action"
               onClick={() => {
-                setSearching(!searching);
+                setSearching(true);
                 setSearch("");
+                setSearchPick(0);
               }}
             >
               <Icons.Search />
+              <span>Search</span>
             </button>
+            <button className="rail-action new-chat" aria-current={isNew} onClick={newChat}>
+              <Icons.NewConversation />
+              <span>New chat</span>
+            </button>
+            {showRoutines && (
+              <button className="rail-action" onClick={() => go({ at: "routines", agent })}>
+                <Icons.Clock />
+                <span>Routines</span>
+              </button>
+            )}
           </div>
-          <button className="new-chat" aria-current={isNew} onClick={newChat}>
-            <Icons.NewConversation />
-            New chat
-          </button>
-          {searching && (
-            <label className="search-chats">
-              <Icons.Search />
-              <input
-                type="search"
-                autoFocus
-                placeholder="Search chats"
-                aria-label="Search chats"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Escape") return;
-                  setSearching(false);
-                  setSearch("");
-                }}
-              />
-            </label>
-          )}
 
         {!listed && (
           <>
@@ -1499,6 +1526,81 @@ export function Chat({ agent, thread: asked, about, owner, readOnly, railTop, ra
           )}
         </div>
       </div>
+
+      {searching && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeSearch();
+          }}
+        >
+          <div className="modal search-modal" role="dialog" aria-modal="true" aria-label="Search chats">
+            <div className="search-modal-head">
+              <Icons.Search />
+              <input
+                type="search"
+                autoFocus
+                placeholder={`Search ${nameOf(agent)} chats…`}
+                aria-label="Search chats"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setSearchPick(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeSearch();
+                  } else if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setSearchPick((i) => (searchResults.length ? Math.min(i + 1, searchResults.length - 1) : 0));
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setSearchPick((i) => Math.max(i - 1, 0));
+                  } else if (event.key === "Enter") {
+                    const target = searchResults[searchPick];
+                    if (target) {
+                      event.preventDefault();
+                      openSearchResult(target);
+                    }
+                  }
+                }}
+              />
+              <button className="plain close" aria-label="Close search" onClick={closeSearch}>
+                <Icons.Close />
+              </button>
+            </div>
+            <div className="search-modal-list" role="listbox" aria-label="Matching chats">
+              {searchResults.length === 0 ? (
+                <p className="empty">No matching chats.</p>
+              ) : (
+                <ul>
+                  {searchResults.slice(0, 50).map((one, idx) => {
+                    const groupName = one.group ? groups.find((g) => g.id === one.group)?.name : undefined;
+                    return (
+                      <li key={one.thread} role="option" aria-selected={idx === searchPick}>
+                        <button
+                          className={idx === searchPick ? "plain active" : "plain"}
+                          onMouseEnter={() => setSearchPick(idx)}
+                          onClick={() => openSearchResult(one)}
+                        >
+                          <span className="headline">{one.label || called(one)}</span>
+                          <span className="meta">
+                            {one.pinned && <span className="tag">Pinned</span>}
+                            {!one.pinned && groupName && <span className="tag">{groupName}</span>}
+                            <span className="dim num">{ago(one.last) || "just now"}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

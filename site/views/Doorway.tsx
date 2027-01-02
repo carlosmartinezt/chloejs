@@ -123,10 +123,10 @@ export function Doorway({ making }: { making: boolean }) {
       <form onSubmit={send}>
         <label>
           Email
-          {/* Not type="email": an owner may have chosen a name that is no address. */}
           <input
             value={email}
-            type="text"
+            type="email"
+            required
             inputMode="email"
             autoCapitalize="none"
             autoCorrect="off"
@@ -161,7 +161,7 @@ export function Doorway({ making }: { making: boolean }) {
             Forgot password?
           </button>
         </p>
-        <button type="submit" disabled={sending || !password}>
+        <button type="submit" disabled={sending || !email.trim() || !password}>
           Continue
         </button>
       </form>

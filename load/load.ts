@@ -1077,7 +1077,7 @@ export async function skillsIn(dir: string, shared = false): Promise<Skill[]> {
 }
 
 /** The agent's own skills, plus any shared skills in `settings.skills` whose names are not overridden. */
-async function allSkillsFor(agentFolder: string): Promise<Skill[]> {
+export async function allSkillsFor(agentFolder: string): Promise<Skill[]> {
   const own = await skillsIn(`${agentFolder}/skills`);
   const seen = new Set(own.map((one) => one.name));
   const merged = [...own];

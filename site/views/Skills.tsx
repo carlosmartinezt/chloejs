@@ -1,24 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { api, missing } from "../lib/api.ts";
 import { ago, nameOf } from "../lib/format.ts";
 import type { Skill } from "../lib/types.ts";
 import * as Icons from "./components/Icons.tsx";
-import { Live } from "./components/Live.tsx";
 import { Markdown } from "./components/Markdown.tsx";
 
+function toSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /**
- * Every skill in an agent's skills folder: what each one is called, what it is
- * for, and the words themselves, which can be written back from here the same
- * way any markdown file of the agent's can.
+ * Every skill in an agent's skills folder, shown as a grid of cards. Clicking
+ * a card opens a popup to read, edit, or delete its markdown file.
  */
 export function Skills({ agent }: { agent: string }) {
   const [skills, setSkills] = useState<Skill[] | null>(null);
   const [again, setAgain] = useState(0);
-  // Skills are open, and folding one is for getting it out of the way. The
-  // filter is the faster way to a long list.
-  const [shut, setShut] = useState<string[]>([]);
   const [hunt, setHunt] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [trouble, setTrouble] = useState("");
 
   useEffect(() => {
@@ -33,19 +38,25 @@ export function Skills({ agent }: { agent: string }) {
 
   useEffect(() => {
     setSkills(null);
-    setShut([]);
     setHunt("");
+    setSelected(null);
+    setCreating(false);
   }, [agent]);
 
   const word = hunt.trim().toLowerCase();
   const shown = skills?.filter(
     (skill) => !word || `${skill.name} ${skill.description} ${skill.body}`.toLowerCase().includes(word),
   );
+  const active = selected ? skills?.find((one) => one.path === selected) ?? null : null;
 
   return (
     <>
       <div className="head">
         <h1>Skills</h1>
+        <button type="button" className="save-primary" onClick={() => setCreating(true)}>
+          <Icons.Plus />
+          <span>New skill</span>
+        </button>
       </div>
       {skills && skills.length > 1 && (
         <div className="filters">
@@ -64,55 +75,237 @@ export function Skills({ agent }: { agent: string }) {
       {trouble && <p className="empty frame bad">{trouble}</p>}
       {skills === null && !trouble && <p className="dim">Loading</p>}
       {skills?.length === 0 && (
-        <p className="empty frame">
-          {nameOf(agent)} has none. Put a markdown file in its skills folder and it has one.
-        </p>
+        <div className="empty frame">
+          <p>{nameOf(agent)} has no skills yet. Create one to teach it a repeatable workflow.</p>
+        </div>
       )}
       {skills?.length && shown?.length === 0 ? <p className="empty frame">No skill says that.</p> : null}
-      {shown?.map((skill) => (
-        <One
-          key={skill.path}
+
+      {shown && shown.length > 0 && (
+        <div className="skill-grid">
+          {shown.map((skill) => (
+            <button
+              key={skill.path}
+              type="button"
+              className="skill-card"
+              onClick={() => setSelected(skill.path)}
+            >
+              <span className="skill-card-head">
+                <span className="skill-card-name">{skill.name}</span>
+                {skill.shared && <span className="skill-shared-tag">Shared</span>}
+              </span>
+              <span className="skill-card-desc">
+                {skill.description || "No description."}
+              </span>
+              <span className="skill-card-path num">{skill.path}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {creating && (
+        <CreateSkillModal
           agent={agent}
-          skill={skill}
-          open={!shut.includes(skill.path)}
-          fold={() =>
-            setShut(shut.includes(skill.path) ? shut.filter((one) => one !== skill.path) : [...shut, skill.path])
-          }
-          saved={() => setAgain(again + 1)}
+          close={() => setCreating(false)}
+          created={(next, path) => {
+            setSkills(next);
+            setCreating(false);
+            setSelected(path);
+          }}
         />
-      ))}
+      )}
+
+      {active && (
+        <SkillModal
+          agent={agent}
+          skill={active}
+          close={() => setSelected(null)}
+          saved={() => setAgain((n) => n + 1)}
+          deleted={(next) => {
+            setSkills(next);
+            setSelected(null);
+          }}
+        />
+      )}
     </>
   );
 }
 
-/**
- * One skill: its frontmatter as the file writes it, then what it says. Editing
- * opens the whole file, frontmatter and all, because that is the file.
- */
-function One({
+/** Popup modal to create a new skill in this agent's skills/ folder. */
+function CreateSkillModal({
+  agent,
+  close,
+  created,
+}: {
+  agent: string;
+  close: () => void;
+  created: (skills: Skill[], path: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [trouble, setTrouble] = useState("");
+
+  const slug = toSlug(name);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!slug || saving) return;
+    setSaving(true);
+    setTrouble("");
+    try {
+      const res = await api.createSkill(agent, {
+        name: slug,
+        description: description.trim(),
+        body,
+      });
+      created(res.skills, res.path);
+    } catch (error) {
+      setTrouble((error as Error).message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <form
+        className="modal skill-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="New skill"
+        onSubmit={(event) => void submit(event)}
+      >
+        <header className="skill-modal-head">
+          <div className="skill-modal-title">
+            <h2>New skill</h2>
+            <span className="dim num">
+              {slug ? `skills/${slug}/SKILL.md` : "skills/<name>/SKILL.md"}
+            </span>
+          </div>
+          <div className="skill-modal-controls">
+            <button type="button" className="plain close" aria-label="Close" onClick={close}>
+              <Icons.Close />
+            </button>
+          </div>
+        </header>
+
+        <div className="skill-modal-body skill-create-form">
+          {trouble && <p className="bad">{trouble}</p>}
+          <label className="skill-field">
+            <span>Name</span>
+            <input
+              type="text"
+              autoFocus
+              required
+              value={name}
+              placeholder="e.g. weekly-review"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="skill-field">
+            <span>Description</span>
+            <input
+              type="text"
+              value={description}
+              placeholder="When should the agent use this skill?"
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+          <label className="skill-field skill-field-grow">
+            <span>Instructions (Markdown)</span>
+            <textarea
+              className="skill-editor"
+              spellCheck={false}
+              value={body}
+              placeholder="Write step-by-step instructions for this skill…"
+              onChange={(event) => setBody(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <footer className="skill-modal-foot">
+          <span className="dim">Saved directly to {nameOf(agent)}&apos;s skills folder.</span>
+          <div className="skill-modal-actions">
+            <button type="button" className="plain" onClick={close}>
+              Cancel
+            </button>
+            <button type="submit" className="save-primary" disabled={!slug || saving}>
+              {saving ? "Creating…" : "Create skill"}
+            </button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  );
+}
+
+/** Popup modal to view, edit, or delete a single skill's markdown file. */
+function SkillModal({
   agent,
   skill,
-  open,
-  fold,
+  close,
   saved,
+  deleted,
 }: {
   agent: string;
   skill: Skill;
-  open: boolean;
-  fold: () => void;
+  close: () => void;
   saved: () => void;
+  deleted: (skills: Skill[]) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [text, setText] = useState<string | null>(null);
   const [onDisk, setOnDisk] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [kept, setKept] = useState<string | null>(null);
   const [trouble, setTrouble] = useState("");
 
   const dirty = text !== null && text !== onDisk;
 
-  async function edit() {
-    setEditing(true);
+  const tryClose = () => {
+    if (dirty && !window.confirm("Discard unsaved changes to this skill?")) return;
+    close();
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        tryClose();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s" && mode === "edit") {
+        event.preventDefault();
+        void keep();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  async function openEdit() {
+    if (skill.shared) return;
+    setMode("edit");
+    setConfirmDelete(false);
     setTrouble("");
     if (text !== null) return;
     try {
@@ -122,18 +315,18 @@ function One({
       setOnDisk(found.content);
     } catch (error) {
       setTrouble((error as Error).message);
-      setEditing(false);
+      setMode("preview");
     }
   }
 
   async function keep() {
     if (text === null || !dirty || saving) return;
     setSaving(true);
+    setTrouble("");
     try {
       await api.save(agent, skill.path, text);
       setOnDisk(text);
       setKept(new Date().toISOString());
-      setTrouble("");
       saved();
     } catch (error) {
       setTrouble((error as Error).message);
@@ -142,63 +335,151 @@ function One({
     }
   }
 
+  async function remove() {
+    if (deleting || skill.shared) return;
+    setDeleting(true);
+    setTrouble("");
+    try {
+      const res = await api.deleteSkill(agent, skill.path);
+      deleted(res.skills);
+    } catch (error) {
+      setTrouble((error as Error).message);
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
+
   return (
-    <section className="skill">
-      <div className="top">
-        <button className="plain fold" aria-expanded={open} onClick={fold}>
-          <Icons.Down />
-          {/* The two lines a skill file starts with, said the way the file says
-              them, so it is plain that this is the top of that file. */}
-          <span className="front">
-            <span>
-              <i>name:</i> <b>{skill.name}</b>
-            </span>
-            {skill.description && (
-              <span>
-                <i>description:</i> {skill.description}
-              </span>
-            )}
-          </span>
-        </button>
-        {open &&
-          (editing ? (
-            <>
-              <button className="small" onClick={() => setEditing(false)} disabled={dirty}>
-                Done
-              </button>
-              <button className="go small" onClick={keep} disabled={!dirty || saving}>
-                {saving ? "Saving" : "Save"}
-              </button>
-            </>
-          ) : (
-            <button className="small" onClick={edit}>
-              Edit
-            </button>
-          ))}
-      </div>
-      {open && (
-        <div className="said">
-          {trouble && <p className="bad">{trouble}</p>}
-          {editing && text !== null ? (
-            <>
-              <Live text={text} onChange={setText} onSave={keep} />
-              <p className="dim saveline">
-                <span>
-                  {dirty
-                    ? "Not saved. It goes live the moment it is."
-                    : kept
-                      ? `Saved ${ago(kept)}. It is live.`
-                      : `Writing ${skill.path}. Saving makes it live in under a second.`}
-                </span>
-              </p>
-            </>
-          ) : (
-            <div className="prose">
-              <Markdown text={skill.body} />
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) tryClose();
+      }}
+    >
+      <div className="modal skill-modal" role="dialog" aria-modal="true" aria-label={skill.name}>
+        <header className="skill-modal-head">
+          <div className="skill-modal-title">
+            <div className="skill-modal-title-row">
+              <h2>{skill.name}</h2>
+              {skill.shared && <span className="skill-shared-tag">Shared</span>}
             </div>
+            <span className="dim num">{skill.path}</span>
+          </div>
+          <div className="skill-modal-controls">
+            {!skill.shared && (
+              <div className="modes" role="group" aria-label="Skill view mode">
+                <button
+                  type="button"
+                  className="mode"
+                  aria-pressed={mode === "preview"}
+                  onClick={() => setMode("preview")}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  className="mode"
+                  aria-pressed={mode === "edit"}
+                  onClick={() => void openEdit()}
+                >
+                  Edit
+                </button>
+              </div>
+            )}
+            <button type="button" className="plain close" aria-label="Close" onClick={tryClose}>
+              <Icons.Close />
+            </button>
+          </div>
+        </header>
+
+        <div className="skill-modal-body">
+          {trouble && <p className="bad">{trouble}</p>}
+          {mode === "preview" ? (
+            <>
+              {skill.description && <p className="skill-modal-desc">{skill.description}</p>}
+              <div className="prose">
+                <Markdown text={skill.body} />
+              </div>
+            </>
+          ) : text === null ? (
+            <p className="dim">Loading…</p>
+          ) : (
+            <textarea
+              className="skill-editor"
+              autoFocus
+              spellCheck={false}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
           )}
         </div>
-      )}
-    </section>
+
+        <footer className="skill-modal-foot">
+          <div className="skill-modal-foot-left">
+            {skill.shared ? (
+              <span className="dim">Shared skill from global skills folder.</span>
+            ) : confirmDelete ? (
+              <div className="skill-delete-confirm">
+                <span className="bad">Delete {skill.name}?</span>
+                <button
+                  type="button"
+                  className="danger-btn"
+                  disabled={deleting}
+                  onClick={() => void remove()}
+                >
+                  {deleting ? "Deleting…" : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  className="plain"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="danger-link"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete
+                </button>
+                <span className="dim">
+                  {mode === "edit"
+                    ? dirty
+                      ? "Unsaved changes."
+                      : kept
+                        ? `Saved ${ago(kept)}.`
+                        : ""
+                    : ""}
+                </span>
+              </>
+            )}
+          </div>
+          {!skill.shared && (
+            <div className="skill-modal-actions">
+              {mode === "edit" ? (
+                <button
+                  type="button"
+                  className="save-primary"
+                  disabled={!dirty || saving}
+                  onClick={() => void keep()}
+                >
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+              ) : (
+                <button type="button" className="save-primary" onClick={() => void openEdit()}>
+                  Edit skill
+                </button>
+              )}
+            </div>
+          )}
+        </footer>
+      </div>
+    </div>
   );
 }

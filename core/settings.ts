@@ -250,6 +250,11 @@ export interface Settings {
     url: string;
   };
   /**
+   * The agent the dashboard opens on by default, by its `id` (like "chloe").
+   * Empty opens the first agent listed in `chloe.config.ts`. Default: "".
+   */
+  defaultAgent: string;
+  /**
    * The owner of every agent's runs, written as `channel:id`, like
    * "telegram:123456789". When a job stops to ask a question or to get a tool
    * call approved, it asks this person. A message from this person counts as
@@ -311,6 +316,7 @@ export const DEFAULTS: Settings = {
   } as Connections,
   agents: {},
   serve: { host: "127.0.0.1", port: 3067, url: "" },
+  defaultAgent: "",
   owner: "",
   ownerName: "",
   ownerEmail: "",

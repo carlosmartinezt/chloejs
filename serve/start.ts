@@ -15,7 +15,7 @@ import { banner } from "#chloe/core/banner";
 import { bold, dim } from "#chloe/core/style";
 import { PROVIDERS, settings, unclaimed, type Route } from "#chloe/core/settings";
 import { closeCutOff, going, trim } from "#chloe/core/db";
-import { checksDone, CONFIG, loadAll, type Agent, type Config, type Running } from "#chloe/load/load";
+import { checksDone, CONFIG, expandUserPath, loadAll, type Agent, type Config, type Running } from "#chloe/load/load";
 import { sdkModel } from "#chloe/model/key";
 import { neededBy } from "#chloe/model/tool";
 import { run } from "#chloe/services/runService";
@@ -348,6 +348,13 @@ export async function startChloe(given?: Config, options: { remote?: boolean } =
         const names = wanted.get(dirname(file));
         if (names === "all") continue;
         wanted.set(dirname(file), new Set([...(names ?? []), basename(file)]));
+      }
+    }
+    for (const raw of settings.skills ?? []) {
+      if (!raw?.trim()) continue;
+      const dir = expandUserPath(raw.trim());
+      if (existsSync(dir)) {
+        for (const folder of foldersIn(dir, "")) wanted.set(folder, "all");
       }
     }
     // An agent kept in the project's own folder still reloads only for the settings there.

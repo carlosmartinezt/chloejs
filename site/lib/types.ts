@@ -6,6 +6,12 @@ export interface AgentSummary {
   /** What to call it on the page, when that is not its id. */
   name?: string;
   identity: string;
+  /** How hard the model thinks, from its agent.ts. */
+  effort?: string;
+  /** Step limit from `stopWhen: isStepCount(n)` in agent.ts. */
+  stopSteps?: number;
+  /** True when `stopWhen` is written as custom code in agent.ts. */
+  stopWhenCode?: boolean;
   /** What its runs go to now: what its definition names. */
   model: string;
   /** What its definition names. */
@@ -229,6 +235,15 @@ export type Opened =
       editable: boolean;
     };
 
+/** One structured part of an agent's system prompt, with where it comes from. */
+export interface PromptPart {
+  about: string;
+  source: string;
+  link?: "agent" | "skills" | "tools" | "people";
+  value?: string;
+  text: string;
+}
+
 /** One of an agent's skills: words it reaches for when it needs them. */
 export interface Skill {
   name: string;
@@ -236,6 +251,8 @@ export interface Skill {
   body: string;
   /** The file it is, inside the agent's folder, which is where it is written back. */
   path: string;
+  /** True when loaded from a shared `settings.skills` folder rather than this agent's own `skills/`. */
+  shared?: boolean;
 }
 
 /**
@@ -440,7 +457,9 @@ export type Switch = "chat" | "read" | "run" | "memory";
 export type Given = Record<string, Switch[]>;
 
 /** Who is signed in, from /api/me: the owner, or somebody they invited. */
-export type Me = { owner: true; name?: string } | {
+export type Me =
+  | { owner: true; name?: string; defaultAgent?: string }
+  | {
       owner: false;
       email: string;
       name: string;
@@ -449,6 +468,7 @@ export type Me = { owner: true; name?: string } | {
       viewed?: string | null;
       /** This is the owner viewing as them, not them. */
       viewing?: boolean;
+      defaultAgent?: string;
     };
 
 /** Everybody the owner has invited, and the invitations nobody has used yet. */

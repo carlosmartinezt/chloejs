@@ -84,7 +84,7 @@ function Looks() {
             ))}
           </div>
 
-          <h3 className="sub">The band across the top</h3>
+          <h3 className="sub">Sidebar colour</h3>
           <div className="bands">
             {prefs.BARS.map(([hue, title]) => (
               <button

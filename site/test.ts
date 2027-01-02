@@ -86,7 +86,7 @@ describe("code, painted", () => {
 
 describe("where the page is, as an address", () => {
   test("an address reads back as itself", () => {
-    for (const path of ["/", "/agents/cc", "/agents/cc/config", "/agents/cc/log", "/agents/chloe/memory/01_projects/x.html", "/log", "/tokens", "/account", "/configuration", "/appearance", "/help", "/people"]) {
+    for (const path of ["/", "/agents/cc", "/agents/cc/config", "/agents/cc/files", "/agents/cc/changes", "/agents/cc/log", "/agents/chloe/memory/01_projects/x.html", "/log", "/tokens", "/account", "/configuration", "/configuration/models", "/configuration/connections", "/configuration/keys", "/configuration/file", "/appearance", "/help", "/people"]) {
       strictEqual(href(read(path, "")), path, path);
     }
     deepStrictEqual(read("/agents/cc/log", ""), { at: "log", agent: "cc", run: undefined });

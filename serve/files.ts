@@ -12,6 +12,7 @@
 // The edge of the folder is confine()'s job, inside the calls below: a path
 // from the page is as untrusted as a path from a model.
 import { existsSync, realpathSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 
 import { confine } from "#chloe/core/confine";
@@ -89,4 +90,60 @@ export async function save(agent: string, path: string, content: string) {
   if (inMemory(agent, confine(agentDir(agent), path))) throw new Error(`${path} is in the agent's memory.`);
   const written = await writeFiles(agentDir(agent), path, content);
   return { path, bytes: written.bytes };
+}
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SKILL_FILE_PATH = /^skills\/([^/]+)\.md$/;
+const SKILL_FOLDER_PATH = /^skills\/([^/]+)\/SKILL\.md$/;
+
+/** Normalize a human skill name into a folder slug, or throw if empty/invalid. */
+export function skillSlug(raw: string): string {
+  const slug = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!slug || !SKILL_NAME.test(slug)) {
+    throw new Error("Skill name must start with a letter or number and use only letters, numbers, hyphens, or underscores.");
+  }
+  return slug;
+}
+
+/** Create a new skill at `skills/<slug>/SKILL.md` in the agent's folder. */
+export async function createSkill(
+  agent: string,
+  input: { name: string; description?: string; body?: string },
+): Promise<{ path: string; name: string }> {
+  const slug = skillSlug(input.name);
+  const root = agentDir(agent);
+  const folderPath = confine(root, `skills/${slug}`);
+  const flatPath = confine(root, `skills/${slug}.md`);
+  if (inMemory(agent, folderPath) || inMemory(agent, flatPath)) {
+    throw new Error("Skills folder cannot point into memory.");
+  }
+  if (existsSync(folderPath) || existsSync(flatPath)) {
+    throw new Error(`A skill named "${slug}" already exists.`);
+  }
+  const desc = (input.description ?? "").replace(/\r?\n+/g, " ").trim();
+  const body = (input.body ?? "").trim();
+  const front = [`name: ${slug}`, ...(desc ? [`description: ${desc}`] : [])].join("\n");
+  const content = `---\n${front}\n---\n\n${body ? `${body}\n` : ""}`;
+  const rel = `skills/${slug}/SKILL.md`;
+  await writeFiles(root, rel, content);
+  return { path: rel, name: slug };
+}
+
+/** Delete an agent-owned skill file (`skills/<name>.md`) or skill folder (`skills/<name>/SKILL.md`). */
+export async function deleteSkill(agent: string, path: string): Promise<{ deleted: string }> {
+  const root = agentDir(agent);
+  const folderMatch = SKILL_FOLDER_PATH.exec(path);
+  const fileMatch = SKILL_FILE_PATH.exec(path);
+  if (!folderMatch && !fileMatch) {
+    throw new Error(`${path} is not a skill in this agent's skills/ folder.`);
+  }
+  const target = folderMatch ? confine(root, `skills/${folderMatch[1]}`) : confine(root, path);
+  if (inMemory(agent, target)) throw new Error(`${path} is in the agent's memory.`);
+  if (!existsSync(target)) throw new Error(`${path} does not exist in this agent's folder.`);
+  await rm(target, { recursive: Boolean(folderMatch), force: false });
+  return { deleted: path };
 }

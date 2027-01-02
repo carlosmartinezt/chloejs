@@ -14,7 +14,7 @@ import { Markdown } from "./components/Markdown.tsx";
  * frontmatter with it, because that is the file. Words written into the
  * definition have no file to write: that one is code, and is edited as code.
  */
-export function Purpose({ agent }: { agent: string }) {
+export function Purpose({ agent, embedded = false }: { agent: string; embedded?: boolean }) {
   const [said, setSaid] = useState<{ text: string; path?: string } | null>(null);
   const [again, setAgain] = useState(0);
   const [trouble, setTrouble] = useState("");
@@ -77,10 +77,11 @@ export function Purpose({ agent }: { agent: string }) {
     }
   }
 
+  const Heading = embedded ? "h2" : "h1";
   return (
     <>
-      <div className="head">
-        <h1>Purpose</h1>
+      <div className={embedded ? "head spread" : "head"}>
+        <Heading>Purpose</Heading>
         {said?.path && (
           <div className="ends">
             {editing ? (

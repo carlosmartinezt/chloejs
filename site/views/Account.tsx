@@ -3,14 +3,16 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api.ts";
 
 /**
- * The owner's own account: the first password, then changing it or adding a
- * name, both with the current password, and signing out. A forgotten password
- * cannot be reset from here, because whoever is at this browser may not be
- * the owner: it is `npx chloe account` in the project's folder.
+ * The owner's account: Profile (name & required email in chloe.config.ts) and
+ * Sign-in methods (Email & password, plus Google & 2FA coming soon).
  */
-export function Account() {
+export function Account({ onUpdated }: { onUpdated?: () => void }) {
   const [exists, setExists] = useState<boolean | null>(null);
-  const [name, setName] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const refresh = () => {
     api.account().then(
@@ -18,67 +20,216 @@ export function Account() {
       () => setExists(null),
     );
     api.ownName().then(
-      (said) => setName(said.name),
-      () => setName(""),
+      (said) => setLoginEmail(said.name),
+      () => setLoginEmail(""),
+    );
+    api.fields().then(
+      (fields) => {
+        const nameField = fields.find((f) => f.path === "ownerName");
+        const emailField = fields.find((f) => f.path === "ownerEmail");
+        setOwnerName(typeof nameField?.value === "string" ? nameField.value : "");
+        setOwnerEmail(typeof emailField?.value === "string" ? emailField.value : "");
+        setLoaded(true);
+      },
+      () => setLoaded(true),
     );
   };
   useEffect(refresh, []);
 
   return (
-    <>
+    <div className="overview">
       <div className="head">
         <h1>My account</h1>
       </div>
 
-      {exists === false && (
-        <section className="setting">
-          <h2>Password</h2>
-          <First done={refresh} />
-        </section>
-      )}
-
-      {exists && (
-        <>
-          <section className="setting">
-            <h2>Name and password</h2>
-            <p className="empty">
-              {name ? (
-                <>
-                  You sign in with the name <b>{name}</b> and the password.
-                </>
-              ) : (
-                <>You sign in with your password. Add a name, and you sign in with both. That is safer.</>
-              )}{" "}
-              A new password signs out every other browser.
-            </p>
-            <Change name={name} done={refresh} />
-          </section>
-
-          <section className="setting">
-            <h2>Forgotten the password?</h2>
-            <p className="empty">
-              Run <code>npx chloe account</code> in the project's folder. It sets a new one, says your name, and loses
-              nothing. <code>npx chloe link</code> there prints a link that signs one browser in without a password.
-            </p>
-          </section>
-        </>
-      )}
-
-      <section className="setting">
-        <h2>Sign out</h2>
-        <p className="empty">Signs this browser out. Every other one stays signed in.</p>
-        <button className="small" onClick={() => void api.signOut().then(() => window.location.assign("/login"))}>
-          Sign out
-        </button>
+      <section className="overview-section">
+        <h2>Profile</h2>
+        {loaded && (
+          <Profile
+            initialName={ownerName}
+            initialEmail={ownerEmail}
+            saved={() => {
+              refresh();
+              onUpdated?.();
+            }}
+          />
+        )}
       </section>
-    </>
+
+      <hr className="section-rule" />
+
+      <section className="overview-section">
+        <h2>Sign-in</h2>
+        <div className="signin-methods">
+          <div className="signin-method">
+            <div className="signin-method-info">
+              <b>Email &amp; password</b>
+              <span>
+                {exists
+                  ? loginEmail || ownerEmail
+                    ? loginEmail || ownerEmail
+                    : "Password is set"
+                  : "Opens with a login link"}
+              </span>
+            </div>
+            <div className="signin-method-right">
+              {exists ? (
+                <button
+                  type="button"
+                  className="small"
+                  onClick={() => setChangingPassword((open) => !open)}
+                >
+                  {changingPassword ? "Cancel" : "Change password"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="small"
+                  onClick={() => setChangingPassword((open) => !open)}
+                >
+                  {changingPassword ? "Cancel" : "Set password"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {changingPassword && (
+            <div className="signin-expand">
+              {exists ? (
+                <Change
+                  loginEmail={loginEmail || ownerEmail}
+                  hasLoginEmail={Boolean(loginEmail)}
+                  done={() => {
+                    setChangingPassword(false);
+                    refresh();
+                  }}
+                />
+              ) : (
+                <First
+                  done={() => {
+                    setChangingPassword(false);
+                    refresh();
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          <div className="signin-method">
+            <div className="signin-method-info">
+              <b>Google (Gmail)</b>
+              <span>Sign in with your Google account</span>
+            </div>
+            <span className="method-badge">Coming soon</span>
+          </div>
+
+          <div className="signin-method">
+            <div className="signin-method-info">
+              <b>Two-factor authentication</b>
+              <span>Verify with an authenticator app</span>
+            </div>
+            <span className="method-badge">Coming soon</span>
+          </div>
+        </div>
+        {exists && (
+          <p className="dim signin-hint">
+            Forgot your password? Run <code>npx chloe account</code> in your project folder.
+          </p>
+        )}
+      </section>
+    </div>
   );
 }
 
-/**
- * The first password. A copy with none opens only with a link it printed, and
- * the first password is set here, by the browser already in.
- */
+/** Owner's display name and required email, saved to chloe.config.ts. */
+function Profile({
+  initialName,
+  initialEmail,
+  saved,
+}: {
+  initialName: string;
+  initialEmail: string;
+  saved: () => void;
+}) {
+  const [name, setName] = useState(initialName);
+  const [email, setEmail] = useState(initialEmail);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [trouble, setTrouble] = useState("");
+
+  useEffect(() => {
+    setName(initialName);
+    setEmail(initialEmail);
+  }, [initialName, initialEmail]);
+
+  const nameChanged = name.trim() !== initialName.trim();
+  const emailChanged = email.trim() !== initialEmail.trim();
+  const dirty = nameChanged || emailChanged;
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!dirty || !emailValid || busy) return;
+    setBusy(true);
+    setDone(false);
+    setTrouble("");
+    try {
+      const changes: { path: string; value: unknown }[] = [];
+      if (nameChanged) changes.push({ path: "ownerName", value: name.trim() || null });
+      if (emailChanged) changes.push({ path: "ownerEmail", value: email.trim() });
+      await api.changeSettings(changes);
+      setDone(true);
+      saved();
+    } catch (error) {
+      setTrouble((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="overview-form" onSubmit={save}>
+      <div className="overview-grid">
+        <label>
+          Name
+          <input
+            value={name}
+            autoComplete="name"
+            placeholder="Your name"
+            onChange={(event) => {
+              setName(event.target.value);
+              setDone(false);
+            }}
+          />
+        </label>
+        <label>
+          Email
+          <input
+            type="email"
+            required
+            value={email}
+            autoComplete="email"
+            placeholder="you@example.com"
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setDone(false);
+            }}
+          />
+        </label>
+      </div>
+      {email.trim() && !emailValid && <p className="bad">Enter a valid email address.</p>}
+      <div className="overview-actions">
+        <button className="save-primary" type="submit" disabled={!dirty || !emailValid || busy}>
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+        {done && <span className="dim">Saved.</span>}
+      </div>
+      {trouble && <p className="bad">{trouble}</p>}
+    </form>
+  );
+}
+
+/** First password setup when the server currently opens only with a link. */
 function First({ done }: { done: () => void }) {
   const [password, setPassword] = useState("");
   const [trouble, setTrouble] = useState("");
@@ -95,54 +246,48 @@ function First({ done }: { done: () => void }) {
   }
 
   return (
-    <>
-      <p className="empty">
-        No password: this copy opens with a link from <code>npx chloe link</code> in its folder, which signs one browser
-        in for a week. Set a password to sign in without one, from any browser that reaches this page.
-      </p>
-      <form className="row" onSubmit={set}>
-        <input
-          type="password"
-          autoComplete="new-password"
-          minLength={8}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          placeholder="At least 8 characters"
-          aria-label="Password"
-        />
-        <button className="small" type="submit" disabled={password.length < 8}>
-          Set password
-        </button>
-      </form>
+    <form className="row" onSubmit={set}>
+      <input
+        type="password"
+        autoComplete="new-password"
+        minLength={8}
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        placeholder="At least 8 characters"
+        aria-label="Password"
+      />
+      <button className="small" type="submit" disabled={password.length < 8}>
+        Set password
+      </button>
       {trouble && <p className="bad">{trouble}</p>}
-    </>
+    </form>
   );
 }
 
-/** A new name, a new password, or both, given the current password. */
-function Change({ name, done }: { name: string; done: () => void }) {
+/** Update login email (required) and/or password, given the current password. */
+function Change({ loginEmail, hasLoginEmail, done }: { loginEmail: string; hasLoginEmail: boolean; done: () => void }) {
   const [current, setCurrent] = useState("");
-  const [newName, setNewName] = useState(name);
+  const [email, setEmail] = useState(loginEmail);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [trouble, setTrouble] = useState("");
-  const [said, setSaid] = useState("");
 
-  useEffect(() => setNewName(name), [name]);
+  useEffect(() => setEmail(loginEmail), [loginEmail]);
 
-  const nameChanged = newName.trim().toLowerCase() !== name;
-  const ready = current && (nameChanged || password) && password === again && (!password || password.length >= 8);
+  const trimmedEmail = email.trim().toLowerCase();
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+  const emailChanged = !hasLoginEmail ? Boolean(trimmedEmail) : trimmedEmail !== loginEmail.trim().toLowerCase();
+  const ready = Boolean(current) && emailValid && (emailChanged || Boolean(password)) && password === again && (!password || password.length >= 8);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!ready) return;
     setTrouble("");
-    setSaid("");
     try {
-      await api.changeAccount(current, { ...(nameChanged ? { name: newName } : {}), ...(password ? { password } : {}) });
-      setSaid(password ? "Saved. Every other browser is signed out." : "Saved.");
-      setCurrent("");
-      setPassword("");
-      setAgain("");
+      await api.changeAccount(current, {
+        ...(emailChanged ? { name: trimmedEmail } : {}),
+        ...(password ? { password } : {}),
+      });
       done();
     } catch (error) {
       setTrouble((error as Error).message);
@@ -152,12 +297,14 @@ function Change({ name, done }: { name: string; done: () => void }) {
   return (
     <form className="fields" onSubmit={save}>
       <label>
-        Name
+        Login email
         <input
-          value={newName}
+          type="email"
+          required
+          value={email}
           autoComplete="username"
-          onChange={(event) => setNewName(event.target.value)}
-          placeholder="Optional"
+          placeholder="you@example.com"
+          onChange={(event) => setEmail(event.target.value)}
         />
       </label>
       <label>
@@ -167,12 +314,12 @@ function Change({ name, done }: { name: string; done: () => void }) {
           autoComplete="new-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          placeholder="Leave empty to keep the one you have"
+          placeholder="Leave empty to keep current"
         />
       </label>
       {password && (
         <label>
-          The new password again
+          Confirm new password
           <input type="password" autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} />
         </label>
       )}
@@ -180,14 +327,14 @@ function Change({ name, done }: { name: string; done: () => void }) {
         Current password
         <input type="password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />
       </label>
+      {email.trim() && !emailValid && <p className="bad">Enter a valid email address.</p>}
       {password && password.length < 8 && <p className="dim">At least 8 characters.</p>}
-      {password && again && password !== again && <p className="bad">Those two are not the same.</p>}
+      {password && again && password !== again && <p className="bad">Passwords do not match.</p>}
       <div>
-        <button className="small" type="submit" disabled={!ready}>
-          Save
+        <button className="save-primary" type="submit" disabled={!ready}>
+          Update
         </button>
       </div>
-      {said && <p className="empty">{said}</p>}
       {trouble && <p className="bad">{trouble}</p>}
     </form>
   );

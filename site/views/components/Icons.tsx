@@ -306,3 +306,68 @@ export const Reload = () => (
     <path d="M13 2.6v2.6h-2.6" />
   </Icon>
 );
+
+/** Going back to where you came from. */
+export const ArrowLeft = () => (
+  <Icon>
+    <path d="M12.5 8H3.5M7 4.2 3.2 8 7 11.8" />
+  </Icon>
+);
+
+/** Leaving a session. */
+export const SignOut = () => (
+  <Icon>
+    <path d="M6.4 2.6H3.8a1.4 1.4 0 0 0-1.4 1.4v8a1.4 1.4 0 0 0 1.4 1.4h2.6" />
+    <path d="M10.4 5.2 13.4 8l-3 2.8M13.2 8H6.2" />
+  </Icon>
+);
+
+/** One person's own account. */
+export const User = () => (
+  <Icon>
+    <circle cx="8" cy="5.2" r="2.6" />
+    <path d="M3 13.4c.7-2.4 2.6-3.6 5-3.6s4.3 1.2 5 3.6" />
+  </Icon>
+);
+
+/** People invited to this copy. */
+export const People = () => (
+  <Icon>
+    <circle cx="6" cy="5.4" r="2.2" />
+    <path d="M2 13.2c.6-2 2.1-3 4-3s3.4 1 4 3" />
+    <circle cx="11.4" cy="6" r="1.8" />
+    <path d="M11.4 9.8c1.3.2 2.3 1 2.7 2.4" />
+  </Icon>
+);
+
+/** A token for another system. */
+export const Key = () => (
+  <Icon>
+    <circle cx="5.4" cy="8" r="2.8" />
+    <path d="M8.2 8h5.6M11.6 8v2.2M13.6 8v1.6" />
+  </Icon>
+);
+
+/** Questions and documentation. */
+export const Help = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M6.2 6.2a1.8 1.8 0 0 1 3.4.6c0 1.2-1.6 1.4-1.6 2.6" />
+    <circle cx="8" cy="11.8" r=".5" fill="currentColor" />
+  </Icon>
+);
+
+/** An agent's purpose: a shooting star. */
+export const ShootingStar = () => (
+  <Icon>
+    <path d="M10.5 2.5 11.4 5 14 5.8 11.4 6.6 10.5 9.2 9.6 6.6 7 5.8 9.6 5Z" />
+    <path d="M6.5 9.5 2.4 13.6M5 7.4 2.4 10M8.6 11 6 13.6" />
+  </Icon>
+);
+
+/** A dynamic value pulled from an agent field or runtime setting. */
+export const Dynamic = () => (
+  <Icon>
+    <path d="M9.2 1.8 4 8.8h4l-1.2 5.4L12 7.2H8Z" />
+  </Icon>
+);

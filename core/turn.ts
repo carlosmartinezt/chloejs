@@ -1287,6 +1287,48 @@ export function dashboardAddress(): string {
   return settings.serve.url.replace(/\/+$/, "");
 }
 
+/** One structured piece of an agent's system prompt, with where it comes from. */
+export interface PromptPart {
+  /** Short label for this part, like "Name", "Identity", "Purpose", "Your skills", "Date & time". */
+  about: string;
+  /** Where this part comes from, like "Agent name", "Identity", "Purpose", "Runtime", "memory plugin". */
+  source: string;
+  /** Optional dashboard section where this part can be edited. */
+  link?: "agent" | "skills" | "tools" | "people";
+  /** Dynamic value pulled from an agent field (e.g. name or identity) for inline highlighting. */
+  value?: string;
+  /** The text sent to the model for this part. */
+  text: string;
+}
+
+/** Formats an agent's identity as a natural sentence for the system prompt. */
+function identityLine(identity: string): string {
+  const clean = identity.trim().replace(/\.+$/, "");
+  if (!clean) return "";
+  if (/^you are\b/i.test(clean)) return `${clean}.`;
+  if (/^(a|an|the)\b/i.test(clean)) return `You are ${clean}.`;
+  return `You are a ${clean}.`;
+}
+
+/**
+ * The instructions a reply of this agent starts with when its owner writes from
+ * the dashboard, both as the full text and broken down into its parts with
+ * where each part comes from.
+ */
+export async function ownerPromptParts(
+  agent: Agent,
+  purpose = agent.purpose,
+  timeZone?: string,
+): Promise<{ text: string; parts: PromptPart[] }> {
+  const tools = toolsFor(agent, [], { fromOwner: true, mayChangeAgent: true, chat: true });
+  const words = await pluginWords(agent, { tools, guest: false });
+  const overviews = await overviewsOf(tools);
+  const now = nowIn(zoneFor(timeZone, agent, undefined));
+  const parts = buildPromptParts({ ...agent, purpose }, { name: "your owner", source: DASHBOARD, asYouGo: true }, overviews, words, now);
+  const text = renderPromptParts(parts);
+  return { text, parts };
+}
+
 /**
  * The instructions a reply of this agent starts with when its owner writes from
  * the dashboard: its purpose and everything the runtime and its plugins add.
@@ -1296,9 +1338,7 @@ export function dashboardAddress(): string {
  * their replies are told.
  */
 export async function ownerPrompt(agent: Agent, purpose = agent.purpose, timeZone?: string): Promise<string> {
-  const tools = toolsFor(agent, [], { fromOwner: true, mayChangeAgent: true, chat: true });
-  const words = await pluginWords(agent, { tools, guest: false });
-  return systemPrompt({ ...agent, purpose }, { name: "your owner", source: DASHBOARD, asYouGo: true }, await overviewsOf(tools), words, nowIn(zoneFor(timeZone, agent, undefined)));
+  return (await ownerPromptParts(agent, purpose, timeZone)).text;
 }
 
 /** Where the System Prompt page says the owner is writing from. */
@@ -1308,28 +1348,89 @@ const DASHBOARD = "the dashboard";
 export const PURPOSE_HERE = "<Purpose goes here>";
 
 /**
- * The words one reply starts with: the agent's name and its purpose, then
+ * Builds the ordered list of parts that make up a reply's system prompt,
+ * tagging each part with where it comes from.
+ */
+function buildPromptParts(
+  agent: Agent,
+  person: { name: string; source: string; asYouGo: boolean } | "" | undefined,
+  overviews: string,
+  plugins: Section[],
+  now: string,
+  guest = false,
+): PromptPart[] {
+  const name = agent.name ?? agent.id;
+  const parts: PromptPart[] = [
+    {
+      about: "Name",
+      source: "Agent name",
+      link: "agent",
+      value: name,
+      text: `Your name is ${name}.`,
+    },
+  ];
+  const idClean = agent.identity.trim().replace(/\.+$/, "");
+  if (idClean) {
+    parts.push({
+      about: "Identity",
+      source: "Identity",
+      link: "agent",
+      value: idClean,
+      text: identityLine(idClean),
+    });
+  }
+  if (agent.purpose.trim()) {
+    parts.push({
+      about: "Purpose",
+      source: "Purpose",
+      link: "agent",
+      text: agent.purpose,
+    });
+  }
+  if (person) {
+    const talking = talkingWith(person);
+    parts.push({ about: talking.about, source: talking.from, text: talking.text });
+    const shown = howShown(person.source);
+    if (shown) parts.push({ about: shown.about, source: shown.from, text: shown.text });
+  }
+  // A visitor to a web chat is told nothing about who else the agent works with.
+  const people = guest ? undefined : peopleSection(agent);
+  if (people) parts.push({ about: people.about, source: people.from, link: "people", text: people.text });
+  for (const one of plugins) {
+    parts.push({ about: one.about, source: one.from, text: one.text });
+  }
+  if (overviews) {
+    parts.push({ about: "Tools overview", source: "Tools", link: "tools", text: overviews });
+  }
+  const skills = skillsOf(agent);
+  if (skills) parts.push({ about: skills.about, source: skills.from, link: "skills", text: skills.text });
+  parts.push({ about: "Date & time", source: "Clock", text: `It is ${now}.` });
+  return parts;
+}
+
+/** Renders the ordered prompt parts into the final system prompt string sent to the model. */
+function renderPromptParts(parts: PromptPart[]): string {
+  return parts
+    .map((part) => {
+      if (part.about === "Name" || part.about === "Identity" || part.about === "Date & time" || part.about === "Tools overview") {
+        return part.text;
+      }
+      if (part.about === "Purpose") {
+        return `Your purpose is:\n\n${part.text}`;
+      }
+      return said({ about: part.about, from: part.source, text: part.text });
+    })
+    .join("\n\n");
+}
+
+/**
+ * The words one reply starts with: the agent's name, its identity and its purpose, then
  * sections that each say who put them there, then the date and time in the
  * writer's timezone. `plugins` are the plugin sections; the overviews of its tools stand
  * between them and its skills, self-headed as each one is.
  */
 function systemPrompt(agent: Agent, person: { name: string; source: string; asYouGo: boolean } | "" | undefined, overviews: string, plugins: Section[], now: string, guest = false): string {
-  // Without its own name, the only name a model is shown is Chloe's, and it answers to that.
-  const parts = [`Your name is ${agent.name ?? agent.id}.`, agent.purpose];
-  if (person) {
-    parts.push(said(talkingWith(person)));
-    const shown = howShown(person.source);
-    if (shown) parts.push(said(shown));
-  }
-  // A visitor to a web chat is told nothing about who else the agent works with.
-  const people = guest ? undefined : peopleSection(agent);
-  if (people) parts.push(said(people));
-  parts.push(...plugins.map(said));
-  if (overviews) parts.push(overviews);
-  const skills = skillsOf(agent);
-  if (skills) parts.push(said(skills));
-  parts.push(`It is ${now}.`);
-  return parts.join("\n\n");
+  return renderPromptParts(buildPromptParts(agent, person, overviews, plugins, now, guest));
 }
 
 function save(runId: string, steps: number, cost: number, unpriced: number, trace: unknown[]): void {

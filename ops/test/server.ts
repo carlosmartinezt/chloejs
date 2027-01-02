@@ -409,7 +409,7 @@ import { agentFor, asked, codeJob, row, sent, work } from "./shared.ts";
   const told = ((await prompt.json()) as { text: string }).text;
   is("the whole prompt starts with its name and ends with the date and time", [prompt.status, told.startsWith("Your name is "), /It is \w+day \d{4}-\d{2}-\d{2}, \d{2}:\d{2} \S+ \(GMT[^)]*\)\.$/.test(told)], [200, true, true]);
   is("and says it is talking with its owner on the dashboard", told.includes("You are talking with your owner on the dashboard"), true);
-  is("with a mark where its purpose goes, which has a page of its own", told.split("\n\n")[1], "<Purpose goes here>");
+  is("with a mark where its purpose goes, which has a page of its own", told.includes("Your purpose is:\n\n<Purpose goes here>"), true);
   is("each section labelled with what it covers and who put it there", [told.includes("## Who you are talking to (from the runtime)"), told.includes("## How your reply is shown (from the runtime)")], [true, true]);
   is("and it says its reply is shown as markdown, with writing as a card to copy", told.includes("Replies are markdown") && told.includes("fenced block marked `writing`"), true);
 

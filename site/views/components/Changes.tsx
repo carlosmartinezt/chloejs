@@ -16,7 +16,7 @@ const LINES = 4000;
  * files, with the ones it made since you last looked marked. Showing them
  * counts as looking: the marks stay until the page is left.
  */
-export function AgentChanges({ agent }: { agent: string }) {
+export function AgentChanges({ agent, top = false }: { agent: string; top?: boolean }) {
   const [found, setFound] = useState<Changes | null>(null);
   const [trouble, setTrouble] = useState("");
 
@@ -37,13 +37,14 @@ export function AgentChanges({ agent }: { agent: string }) {
     void load();
   }, [load]);
 
+  const Heading = top ? "h1" : "h2";
   return (
     <>
       <div className="head spread">
-        <h2>
+        <Heading>
           Changes
           {found && found.unseen > 0 && <span className="new-count">{found.unseen} new since you last looked</span>}
-        </h2>
+        </Heading>
         {found?.seen && found.unseen === 0 && <span className="dim">You last looked {ago(found.seen)}</span>}
       </div>
       {trouble && <p className="bad">{trouble}</p>}

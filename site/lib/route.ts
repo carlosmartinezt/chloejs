@@ -1,11 +1,16 @@
 // Where the page is, as an address and back again. No React: what draws a
 // link is views/components/Link.tsx.
 
+/** Sub-pages of System Configuration. */
+export type ConfigTab = "general" | "models" | "connections" | "keys" | "file";
+
 /** Where the page is. One of these is one address in the bar. */
 export type View =
   | { at: "home" }
   | { at: "agent"; agent: string }
+  | { at: "files"; agent: string }
   | { at: "file"; agent: string; path: string }
+  | { at: "changes"; agent: string }
   /**
    * A conversation is in the address once it has anything in it, so a reload comes back to it.
    * `about` is a path in its memory: a new conversation, with a link to that file held for the first message.
@@ -41,8 +46,8 @@ export type View =
   | { at: "api" }
   /** The owner's password and name, and signing out. */
   | { at: "account" }
-  /** chloe.config.ts and .env, as forms: connections, models, alerts, keys. */
-  | { at: "configuration" }
+  /** chloe.config.ts and .env, split into sub-pages: general, models, connections, keys, file. */
+  | { at: "configuration"; tab?: ConfigTab }
   /** How this browser shows the page. */
   | { at: "appearance" }
   /** Where to ask the people who make Chloe. */
@@ -68,8 +73,12 @@ export function href(view: View): string {
       return "/";
     case "agent":
       return `/agents/${view.agent}/config`;
+    case "files":
+      return `/agents/${view.agent}/files`;
     case "file":
       return `/agents/${view.agent}/files/${view.path}`;
+    case "changes":
+      return `/agents/${view.agent}/changes`;
     case "chat":
       if (view.about) return `/agents/${view.agent}?about=${encodeURIComponent(view.about)}`;
       return view.thread ? `/agents/${view.agent}/chat/${encodeURIComponent(conversation(view.agent, view.thread))}` : `/agents/${view.agent}`;
@@ -94,8 +103,9 @@ export function href(view: View): string {
       return `/invitation/${encodeURIComponent(view.code)}`;
     case "password":
       return `/password/${encodeURIComponent(view.code)}`;
-    case "account":
     case "configuration":
+      return view.tab && view.tab !== "general" ? `/configuration/${view.tab}` : "/configuration";
+    case "account":
     case "appearance":
       return `/${view.at}`;
     case "help":
@@ -123,13 +133,23 @@ export function read(path = window.location.pathname, search = window.location.s
   if (parts[0] === "account") return { at: "account" };
   if (parts[0] === "appearance") return { at: "appearance" };
   // Settings was one page for all three, and agents still send people to /settings?key=.
-  if (parts[0] === "configuration" || parts[0] === "settings") return { at: "configuration" };
+  if (parts[0] === "configuration" || parts[0] === "settings") {
+    const sub = parts[1];
+    const hasKey = new URLSearchParams(search).has("key");
+    if (sub === "models" || sub === "connections" || sub === "keys" || sub === "file") {
+      return { at: "configuration", tab: sub };
+    }
+    if (hasKey) return { at: "configuration", tab: "keys" };
+    return { at: "configuration" };
+  }
   if (parts[0] === "help") return { at: "help" };
   if (parts[0] === "agents" && parts[1]) {
     const [, agent, what, ...rest] = parts;
     if (!what) return about ? { at: "chat", agent, about } : { at: "chat", agent, thread };
     if (what === "config" && !rest.length) return { at: "agent", agent };
+    if (what === "files" && !rest.length) return { at: "files", agent };
     if (what === "files" && rest.length) return { at: "file", agent, path: rest.join("/") };
+    if (what === "changes" && !rest.length) return { at: "changes", agent };
     if (what === "log" && !rest.length) return { at: "log", agent, run };
     if (what === "chat" && rest.length === 1) return { at: "chat", agent, thread: rest[0].includes("/") ? rest[0] : `${agent}/${rest[0]}` };
     // Before a conversation was a part of the address it was ?thread=, and links to one are still around.

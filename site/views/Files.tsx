@@ -46,9 +46,9 @@ export function Open({ agent, path }: { agent: string; path: string }) {
 /** Where you are, and every step of the way back. */
 function Head({ agent, path, children }: { agent: string; path: string; children?: ReactNode }) {
   const parts = path.split("/");
-  // Back is the folder this is in, or the agent when it is already at the top.
+  // Back is the folder this is in, or the agent's Files root when it is already at the top.
   const up: View =
-    parts.length > 1 ? { at: "file", agent, path: parts.slice(0, -1).join("/") } : { at: "agent", agent };
+    parts.length > 1 ? { at: "file", agent, path: parts.slice(0, -1).join("/") } : { at: "files", agent };
   return (
     <div className="head">
       <div>

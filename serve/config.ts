@@ -2,7 +2,7 @@
 // from the page. A save is loaded as the next reload would load it, and type
 // checked when the project has TypeScript, and put back with the reason when
 // either fails.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -278,6 +278,103 @@ export function setModelIn(text: string, change: { model?: string; auto?: boolea
     if (!on || all.some((one) => one.key === flag) || !own) out = put(out, at, [flag], on ? "true" : null, "agent.ts");
     else out = `${out.slice(0, lineEnd)}\n${indentAt(out, model.start)}${flag}: true,${out.slice(lineEnd)}`;
     break;
+  }
+  return out;
+}
+
+const STOP_COUNT = /^(isStepCount|stepCountIs)\(\s*(\d+)\s*\)$/;
+const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+
+/**
+ * Reads `stopWhen` from an agent's agent.ts: the step count when written as
+ * `isStepCount(n)` or `stepCountIs(n)`, `"code"` when written as custom code,
+ * or undefined when absent.
+ */
+export function stopWhenOf(agent: Home): number | "code" | undefined {
+  const file = join(agent.folder, "agent.ts");
+  if (!existsSync(file)) return undefined;
+  try {
+    const text = readFileSync(file, "utf8");
+    const found = entries(text, agentObject(text)).find((one) => one.key === "stopWhen");
+    if (!found) return undefined;
+    const raw = text.slice(found.valueStart, found.valueEnd).trim();
+    const match = STOP_COUNT.exec(raw);
+    return match ? Number(match[2]) : "code";
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Changes `name`, `identity`, `effort`, and/or `stopWhen` (step count) in the
+ * agent's agent.ts, and hands back the agent as it now loads. Refused as
+ * `InCode` where the file writes a changed field as custom code.
+ */
+export async function changeAgentMeta(
+  agent: Home,
+  change: { name?: string; identity?: string; effort?: string; stopSteps?: number | null },
+): Promise<Agent> {
+  return changeAgentFile(agent, (text) => setMetaIn(text, change));
+}
+
+/** Ensures `isStepCount` is imported from "ai" when adding `stopWhen: isStepCount(n)`. */
+function ensureIsStepCountImport(text: string): string {
+  if (/\bisStepCount\b/.test(text)) return text;
+  const fromAi = /^import\s*\{([^}]*)\}\s*from\s*["']ai["']\s*;?/m.exec(text);
+  if (fromAi) {
+    const names = fromAi[1].trim();
+    const updated = names ? `import { ${names}, isStepCount } from "ai";` : `import { isStepCount } from "ai";`;
+    return text.slice(0, fromAi.index) + updated + text.slice(fromAi.index + fromAi[0].length);
+  }
+  return `import { isStepCount } from "ai";\n${text}`;
+}
+
+/** The text of agent.ts with its `name`, `identity`, `effort`, and/or `stopWhen` updated. */
+export function setMetaIn(
+  text: string,
+  change: { name?: string; identity?: string; effort?: string; stopSteps?: number | null },
+): string {
+  let out = text;
+  for (const field of ["name", "identity"] as const) {
+    if (change[field] === undefined) continue;
+    const at = agentObject(out);
+    const found = entries(out, at).find((one) => one.key === field);
+    if (found && typeof literal(out.slice(found.valueStart, found.valueEnd)) !== "string") {
+      throw new InCode(`agent.ts says its ${field} as code, so it is changed in the file.`);
+    }
+    const trimmed = change[field].trim();
+    out = put(out, at, [field], field === "name" && !trimmed ? null : JSON.stringify(trimmed), "agent.ts");
+  }
+  if (change.effort !== undefined) {
+    const trimmed = change.effort.trim();
+    if (trimmed && !(EFFORTS as readonly string[]).includes(trimmed)) {
+      throw new BadRequest(`effort must be one of ${EFFORTS.join(", ")}.`);
+    }
+    const at = agentObject(out);
+    const found = entries(out, at).find((one) => one.key === "effort");
+    if (found && typeof literal(out.slice(found.valueStart, found.valueEnd)) !== "string") {
+      throw new InCode("agent.ts says its effort as code, so it is changed in the file.");
+    }
+    out = put(out, at, ["effort"], trimmed ? JSON.stringify(trimmed) : null, "agent.ts");
+  }
+  if (change.stopSteps !== undefined) {
+    const at = agentObject(out);
+    const found = entries(out, at).find((one) => one.key === "stopWhen");
+    const raw = found ? out.slice(found.valueStart, found.valueEnd).trim() : "";
+    const match = raw ? STOP_COUNT.exec(raw) : null;
+    if (found && !match) {
+      throw new InCode("agent.ts writes stopWhen as custom code, so it is changed in the file.");
+    }
+    if (change.stopSteps === null) {
+      out = put(out, at, ["stopWhen"], null, "agent.ts");
+    } else {
+      if (!Number.isInteger(change.stopSteps) || change.stopSteps < 1) {
+        throw new BadRequest("stopWhen steps must be a whole number above zero.");
+      }
+      const fn = match?.[1] ?? "isStepCount";
+      if (fn === "isStepCount") out = ensureIsStepCountImport(out);
+      out = put(out, agentObject(out), ["stopWhen"], `${fn}(${change.stopSteps})`, "agent.ts");
+    }
   }
   return out;
 }
@@ -677,7 +774,10 @@ function put(text: string, open: number, path: string[], value: string | null, f
     if (text[found.valueStart] !== "{") throw new InCode(`${key} is written as code in ${file}, so it is changed in the file.`);
     return put(text, found.valueStart, rest, value, file);
   }
-  if (value !== null) return text.slice(0, found.valueStart) + value + text.slice(found.valueEnd);
+  if (value !== null) {
+    if (found.start === found.valueStart) return text.slice(0, found.start) + `${said(key)}: ${value}` + text.slice(found.valueEnd);
+    return text.slice(0, found.valueStart) + value + text.slice(found.valueEnd);
+  }
   return remove(text, found);
 }
 
@@ -812,6 +912,11 @@ function entries(text: string, open: number): Entry[] {
     }
     let valueEnd = i;
     while (valueEnd > valueStart && /\s/.test(flat[valueEnd - 1])) valueEnd--;
+    // A shorthand property like `tools,` has a known key name (unlike `...spread`).
+    if (key === null) {
+      const raw = text.slice(valueStart, valueEnd);
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(raw)) key = raw;
+    }
     const end = i < close ? i + 1 : valueEnd;
     out.push({ key, start, valueStart, valueEnd, end });
     i = end;

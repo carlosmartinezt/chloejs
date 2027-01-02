@@ -20,9 +20,9 @@ import { z } from "zod";
 import { db, RUN_COLUMNS } from "#chloe/core/db";
 import { readEnvFile, writeEnv } from "#chloe/core/env";
 import { ROUTES, settings } from "#chloe/core/settings";
-import { hasChannel, type Agent, type ChannelRoute, type Job } from "#chloe/load/load";
+import { allSkillsFor, hasChannel, type Agent, type ChannelRoute, type Job } from "#chloe/load/load";
 import { tryJob, type Clock } from "#chloe/core/clock";
-import { PURPOSE_HERE, alwaysOnTools, ownerPrompt } from "#chloe/core/turn";
+import { PURPOSE_HERE, alwaysOnTools, ownerPromptParts } from "#chloe/core/turn";
 import { AUTO, BEST, choices, choose, chosen, modelFor, type Scope } from "#chloe/model/choices";
 import { commands } from "#chloe/channels/shared";
 import { branch, current, cut, forget } from "#chloe/model/memory";
@@ -30,8 +30,8 @@ import { models, quickFor } from "#chloe/model/model";
 import { nameThread } from "#chloe/model/naming";
 import { chatFileFor, chatFileHeaders, keepChatFile, sharedChatFile } from "#chloe/services/chatFilesService";
 import { agentChange, agentChanges, agentSeen, agentUndo, placeOf } from "./changes.ts";
-import { changeChannel, changeAbility, changeModel, changeSettings, changeTool, configFields, configText, InCode, keysUsed, saveConfig } from "./config.ts";
-import { editable, open, save, tree } from "./files.ts";
+import { changeAgentMeta, changeChannel, changeAbility, changeModel, changeSettings, changeTool, configFields, configText, InCode, keysUsed, saveConfig, stopWhenOf } from "./config.ts";
+import { createSkill, deleteSkill, editable, open, save, tree } from "./files.ts";
 import {
   memoryCommit,
   memoryDelete,
@@ -342,10 +342,16 @@ function onTheApi(agent: Agent): boolean {
 
 /** One agent's configuration, the same shape from the list and from its own route. */
 export function summary(agent: Agent) {
+  const stopWhen = stopWhenOf(agent);
   return {
     id: agent.id,
     name: agent.name,
     identity: agent.identity,
+    /** How hard the model thinks, from its agent.ts. */
+    effort: agent.effort,
+    /** Step limit from `stopWhen: isStepCount(n)` in agent.ts, or "code" when custom. */
+    stopSteps: typeof stopWhen === "number" ? stopWhen : undefined,
+    stopWhenCode: stopWhen === "code" ? true : undefined,
     /** What its runs go to. */
     model: modelFor(agent),
     /** What its definition names. */
@@ -647,8 +653,16 @@ const routes: Route[] = [
       json(
         response,
         who?.kind === "member"
-          ? { owner: false, email: who.email, name: who.name, given: who.given, viewed: lastViewed(who.email), ...(who.viewing && { viewing: true }) }
-          : { owner: true, name: settings.ownerName },
+          ? {
+              owner: false,
+              email: who.email,
+              name: who.name,
+              given: who.given,
+              viewed: lastViewed(who.email),
+              ...(who.viewing && { viewing: true }),
+              ...(settings.defaultAgent && { defaultAgent: settings.defaultAgent }),
+            }
+          : { owner: true, name: settings.ownerName, ...(settings.defaultAgent && { defaultAgent: settings.defaultAgent }) },
       ),
   },
 
@@ -839,21 +853,97 @@ const routes: Route[] = [
     path: "/api/agents/:id/prompt",
     does: `Everything it is told before a conversation starts, as a reply to its owner on the dashboard begins: what the runtime adds, each section saying who it is from, with ${PURPOSE_HERE} where its purpose goes (GET /api/agents/:id/purpose is that). Takes ?timeZone=, the owner's, so the date is the one their replies are told.`,
     token: true,
-    handle: async ({ response, context, params, url }) =>
-      json(response, { text: await ownerPrompt(context.agent(params.id), PURPOSE_HERE, url.searchParams.get("timeZone") ?? undefined), purpose: PURPOSE_HERE }),
+    handle: async ({ response, context, params, url }) => {
+      const { text, parts } = await ownerPromptParts(context.agent(params.id), PURPOSE_HERE, url.searchParams.get("timeZone") ?? undefined);
+      json(response, { text, purpose: PURPOSE_HERE, parts });
+    },
   },
   {
     method: "GET",
     path: "/api/agents/:id/skills",
     does: "Its skills, each with what it says. A skill is words it reaches for when it needs them.",
     token: true,
-    handle: ({ response, context, params }) =>
+    handle: async ({ response, context, params }) => {
+      const agent = context.agent(params.id);
+      if (agent.folder) {
+        try {
+          agent.skills = await allSkillsFor(agent.folder);
+        } catch {
+          // Keep previously loaded skills if a file is mid-edit.
+        }
+      }
       json(
         response,
-        context
-          .agent(params.id)
-          .skills.map((one) => ({ name: one.name, description: one.description, body: one.body, path: one.file })),
-      ),
+        agent.skills.map((one) => ({
+          name: one.name,
+          description: one.description,
+          body: one.body,
+          path: one.file,
+          ...(one.source ? { shared: true } : {}),
+        })),
+      );
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/skills",
+    does: "Create a new skill in this agent's skills/ folder and return the updated skills list.",
+    takes: '{"name": "weekly-review", "description": "How to run the weekly review", "body": "..."}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const input = await body(
+        request,
+        z.object({
+          name: z.string().trim().min(1),
+          description: z.string().optional(),
+          body: z.string().optional(),
+        }),
+      );
+      try {
+        const created = await createSkill(params.id, input);
+        agent.skills = await allSkillsFor(agent.folder);
+        json(response, {
+          path: created.path,
+          skills: agent.skills.map((one) => ({
+            name: one.name,
+            description: one.description,
+            body: one.body,
+            path: one.file,
+            ...(one.source ? { shared: true } : {}),
+          })),
+        });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/skills/delete",
+    does: "Delete an agent-owned skill from this agent's skills/ folder and return the updated skills list.",
+    takes: '{"path": "skills/weekly-review/SKILL.md"}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const { path } = await body(request, z.object({ path: z.string().trim().min(1) }));
+      try {
+        const removed = await deleteSkill(params.id, path);
+        agent.skills = await allSkillsFor(agent.folder);
+        json(response, {
+          deleted: removed.deleted,
+          skills: agent.skills.map((one) => ({
+            name: one.name,
+            description: one.description,
+            body: one.body,
+            path: one.file,
+            ...(one.source ? { shared: true } : {}),
+          })),
+        });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
   },
   {
     method: "GET",
@@ -881,6 +971,30 @@ const routes: Route[] = [
         // From the agent as it now loads: the server's own reload comes a moment later.
         const now = await changeAbility(agent, change.name, change);
         json(response, { abilities: await abilitiesOf(now), tools: await toolsOf(now) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/meta",
+    does: "Change the name, identity, effort, or stopWhen step count in its agent.ts. Hands back the agent as it now loads.",
+    takes: '{"name": "Chloe", "identity": "Personal AI Assistant", "effort": "medium", "stopSteps": 20}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const change = await body(
+        request,
+        z.object({
+          name: z.string().optional(),
+          identity: z.string().optional(),
+          effort: z.string().optional(),
+          stopSteps: z.number().int().positive().nullable().optional(),
+        }),
+      );
+      try {
+        json(response, summary(await changeAgentMeta(agent, change)));
       } catch (error) {
         if (error instanceof NotFound || error instanceof BadRequest) throw error;
         throw new BadRequest((error as Error).message);
@@ -1492,12 +1606,16 @@ const routes: Route[] = [
     does: "Write a file in that agent's folder back. Markdown only: code is edited where the type checker runs.",
     takes: '{"path": "skills/x.md", "content": "..."}',
     handle: async ({ request, response, context, params }) => {
-      context.agent(params.id);
+      const agent = context.agent(params.id);
       const { path, content } = await body(request, z.object({ path: z.string(), content: z.string() }));
       if (!editable(path)) {
         return json(response, { error: `${path} is not markdown, so it cannot be written from here.` }, 400);
       }
-      json(response, await save(params.id, path, content));
+      const written = await save(params.id, path, content);
+      if (path.startsWith("skills/")) {
+        agent.skills = await allSkillsFor(agent.folder);
+      }
+      json(response, written);
     },
   },
   {

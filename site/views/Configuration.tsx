@@ -1,37 +1,52 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, type Key } from "../lib/api.ts";
-import type { Field, Sections } from "../lib/types.ts";
+import { nameOf } from "../lib/format.ts";
+import type { ConfigTab } from "../lib/route.ts";
+import type { AgentSummary, Field, Sections } from "../lib/types.ts";
 import { PANELS } from "../plugins.ts";
 import { CodeEditor } from "./components/CodeEditor.tsx";
 import { type Ask, Fields } from "./components/Fields.tsx";
 
-/** The page's sections in the order chloe.config.ts says them, as the list down the left, each plugin's under Connections. */
-function parts(sections: Sections | null): [id: string, title: string, inside?: boolean][] {
-  return [
-    ["model", "Model"],
-    ["email", "Email"],
-    ["connections", "Connections"],
-    ...(sections?.sections ?? []).map((one): [string, string, boolean] => [one.id, one.title, true]),
-    ["serve", "Serve"],
-    ["owner", "Owner"],
-    ["keys", "Keys"],
-    ["file", "chloe.config.ts"],
-  ];
-}
+const TITLES: Record<ConfigTab, { title: string; subtitle: string }> = {
+  general: {
+    title: "General",
+    subtitle: "Core settings for this Chloe instance, saved in chloe.config.ts.",
+  },
+  models: {
+    title: "Models",
+    subtitle: "Default model, routing order, API keys, and gateway settings.",
+  },
+  connections: {
+    title: "Connections",
+    subtitle: "Email delivery and outside services that tools and channels work through.",
+  },
+  keys: {
+    title: "Keys (.env)",
+    subtitle: "Secrets kept in .env. Values are written once and never shown again.",
+  },
+  file: {
+    title: "Config file",
+    subtitle: "Edit chloe.config.ts directly. If a save breaks something, the previous file is restored.",
+  },
+};
 
 /**
- * The whole copy's settings, as forms: what chloe.config.ts and .env say,
- * changed where they say it, in the order the file says them. A form changes
- * a plain value in the file, and a key goes into .env with the file naming it.
- * Anything the forms do not cover, or the file says as code, is the file
- * itself, at the bottom.
+ * System configuration, split into focused sub-pages (General, Models,
+ * Connections, Keys, Config file), each with its own primary Save CTA.
  */
-export function Configuration() {
+export function Configuration({
+  tab = "general",
+  agents = [],
+  onSaved,
+}: {
+  tab?: ConfigTab;
+  agents?: AgentSummary[];
+  onSaved?: () => void;
+}) {
   const [fields, setFields] = useState<Field[] | null>(null);
   const [sections, setSections] = useState<Sections | null>(null);
   const [trouble, setTrouble] = useState("");
-  // The file as text is read again after a form saves, so the two never disagree.
   const [round, setRound] = useState(0);
 
   const refresh = useCallback(() => {
@@ -45,92 +60,100 @@ export function Configuration() {
   const saved = (all: Field[]) => {
     setFields(all);
     setRound((n) => n + 1);
+    onSaved?.();
   };
 
+  const { title, subtitle } = TITLES[tab];
+
   return (
-    <div className="config">
-      <nav className="config-nav" aria-label="Sections">
-        {parts(sections).map(([id, title, inside]) => (
-          <a key={id} href={`#${id}`} className={inside ? "inside" : undefined}>
-            {title}
-          </a>
-        ))}
-      </nav>
+    <div className="overview">
+      <div className="head">
+        <h1>{title}</h1>
+      </div>
+      <p className="empty">{subtitle}</p>
+      {trouble && <p className="empty frame bad">{trouble}</p>}
 
-      <div>
-        <div className="head">
-          <h1>Configuration</h1>
-        </div>
-        <p className="empty">
-          Settings for every agent. They are saved in <code>chloe.config.ts</code>, and keys in <code>.env</code>. If a
-          save breaks something, the old file stays.
-        </p>
-        {trouble && <p className="empty frame bad">{trouble}</p>}
+      {tab === "general" && fields && (
+        <section className="overview-section">
+          <Fields fields={fields} saved={saved} asks={general(agents)} />
+        </section>
+      )}
 
-        {fields && (
-          <>
-            <section className="setting" id="model">
-              <h2>Model</h2>
-              <Fields fields={fields} saved={saved} asks={model(sections)} />
-            </section>
+      {tab === "models" && fields && (
+        <section className="overview-section">
+          <Fields fields={fields} saved={saved} asks={model(sections)} />
+        </section>
+      )}
 
-            <section className="setting" id="email">
-              <h2>Email</h2>
-              <Fields fields={fields} saved={saved} asks={email(sections)} />
-            </section>
+      {tab === "connections" && fields && (
+        <>
+          <section className="overview-section">
+            <h2>Email</h2>
+            <Fields fields={fields} saved={saved} asks={email(sections)} />
+          </section>
 
-            <section className="setting" id="connections">
-              <h2>Connections</h2>
-              <p className="empty">The outside services that tools and channels work through.</p>
+          {sections?.sections.map((one) => {
+            const Panel = PANELS[one.id];
+            return (
+              <div key={one.id}>
+                <hr className="section-rule" />
+                <section className="overview-section" id={one.id}>
+                  <h2>{one.title}</h2>
+                  {one.about && <p className="empty">{one.about}</p>}
+                  {one.fields.length > 0 && <Fields fields={fields} saved={saved} asks={one.fields} />}
+                  {Panel && (
+                    <Panel
+                      done={() => {
+                        refresh();
+                        setRound((n) => n + 1);
+                      }}
+                    />
+                  )}
+                </section>
+              </div>
+            );
+          })}
+        </>
+      )}
 
-              {sections?.sections.map((one) => {
-                const Panel = PANELS[one.id];
-                return (
-                  <section className="setting" id={one.id} key={one.id}>
-                    <h3>{one.title}</h3>
-                    {one.about && <p className="empty">{one.about}</p>}
-                    {one.fields.length > 0 && <Fields fields={fields} saved={saved} asks={one.fields} />}
-                    {Panel && (
-                      <Panel
-                        done={() => {
-                          refresh();
-                          setRound((n) => n + 1);
-                        }}
-                      />
-                    )}
-                  </section>
-                );
-              })}
-            </section>
-
-            <section className="setting" id="serve">
-              <h2>Serve</h2>
-              <Fields fields={fields} saved={saved} asks={SERVE} />
-            </section>
-
-            <section className="setting" id="owner">
-              <h2>Owner</h2>
-              <Fields fields={fields} saved={saved} asks={OWNER} />
-            </section>
-          </>
-        )}
-
-        <section className="setting" id="keys">
-          <h2>Keys</h2>
+      {tab === "keys" && (
+        <section className="overview-section">
           <Keys key={round} />
         </section>
+      )}
 
-        <section className="setting" id="file">
-          <h2>chloe.config.ts</h2>
-          <details>
-            <summary>The file as text</summary>
-            <Config key={round} loaded={refresh} />
-          </details>
+      {tab === "file" && (
+        <section className="overview-section">
+          <Config key={round} loaded={refresh} />
         </section>
-      </div>
+      )}
     </div>
   );
 }
+
+/** General instance settings: default agent, public URL, and owner address. */
+const general = (agents: AgentSummary[]): Ask[] => [
+  {
+    path: "defaultAgent",
+    label: "Default agent",
+    kind: "choice",
+    choices: [["", "First agent"], ...agents.map((one): [string, string] => [one.id, nameOf(one.id)])],
+    about: "The agent opened when you go to the dashboard.",
+  },
+  {
+    path: "serve.url",
+    label: "Address of this page",
+    placeholder: "https://chloe.example.com",
+    about:
+      "Where this page is opened from other machines, so an agent can send a link to a file. Host and port are changed in chloe.config.ts.",
+  },
+  {
+    path: "owner",
+    label: "Owner",
+    placeholder: "telegram:123456789",
+    about: "Who a job asks when it needs an answer. Leave empty to use the first person each channel allows.",
+  },
+];
 
 /** The model's settings, with the ways to reach a model this copy has. */
 const model = (sections: Sections | null): Ask[] => [
@@ -203,25 +226,6 @@ const email = (sections: Sections | null): Ask[] => [
   },
 ];
 
-const SERVE: Ask[] = [
-  {
-    path: "serve.url",
-    label: "Address of this page",
-    placeholder: "https://chloe.example.com",
-    about:
-      "Where this page is opened from other machines, so an agent can send a link to a file. Where the server listens is changed in the file, because a wrong one loses this page.",
-  },
-];
-
-const OWNER: Ask[] = [
-  {
-    path: "owner",
-    label: "Owner",
-    placeholder: "telegram:123456789",
-    about: "Who a job asks when it needs an answer. Leave it empty to use the first person each channel allows.",
-  },
-];
-
 /**
  * What .env sets, by name, and a box to paste NAME=value lines into it. A
  * value is sent once and never shown again. `?key=NAME` in the address starts
@@ -231,14 +235,12 @@ function Keys() {
   const [names, setNames] = useState<Key[] | null>(null);
   const [lines, setLines] = useState(() => {
     const name = new URLSearchParams(window.location.search).get("key");
-    // One well-formed name and nothing else, so a link cannot slip a line of its own in.
     return name && /^CHLOE_[A-Z0-9_]+$/.test(name) ? `${name}=` : "";
   });
   const [trouble, setTrouble] = useState("");
   const [saved, setSaved] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  // Somebody invited is refused .env, and is not shown the box at all.
   useEffect(() => {
     api.keys().then(setNames, () => setRefused(true));
   }, []);
@@ -269,47 +271,54 @@ function Keys() {
   return (
     <>
       <p className="empty">
-        Passwords, keys and tokens are kept in <code>.env</code>. Paste lines like <code>CHLOE_SOMETHING=value</code>.
-        A value is never shown again, here or to an agent. For Chloe to use one, <code>chloe.config.ts</code> must name
-        it as <code>process.env.CHLOE_SOMETHING</code>.
+        Paste lines like <code>CHLOE_SOMETHING=value</code>. For Chloe to use one, <code>chloe.config.ts</code> must
+        name it as <code>process.env.CHLOE_SOMETHING</code>.
       </p>
-      <form onSubmit={save}>
+      <form className="overview-form" onSubmit={save}>
         <textarea
-          rows={3}
+          rows={4}
           spellCheck={false}
           autoComplete="off"
           value={lines}
-          onChange={(event) => setLines(event.target.value)}
+          onChange={(event) => {
+            setLines(event.target.value);
+            setSaved(false);
+          }}
           placeholder="CHLOE_SOMETHING=..."
           aria-label="Lines for .env"
         />
-        <button className="small" type="submit" disabled={!lines.includes("=")}>
-          Save to .env
-        </button>
+        <div className="overview-actions">
+          <button className="save-primary" type="submit" disabled={!lines.includes("=")}>
+            Save to .env
+          </button>
+          {saved && <span className="dim">Saved. Settings reloaded.</span>}
+        </div>
       </form>
-      {saved && <p className="empty">Saved. The settings were read again.</p>}
       {trouble && <p className="bad">{trouble}</p>}
       {names && names.length === 0 && <p className="empty">.env sets nothing yet.</p>}
       {names && names.length > 0 && (
-        <table className="tight">
-          <tbody>
-            {names.map(({ name, inConfig }) => (
-              <tr key={name}>
-                <td>
-                  <code>{name}</code>
-                </td>
-                <td className="dim aside">{inConfig ? "" : <>not handed over in <a href="#file">chloe.config.ts</a></>}</td>
-                <td className="right">
-                  {name.startsWith("CHLOE_") && (
-                    <button className="small" onClick={() => void remove(name)}>
-                      Remove
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <hr className="section-rule" />
+          <table className="tight">
+            <tbody>
+              {names.map(({ name, inConfig }) => (
+                <tr key={name}>
+                  <td>
+                    <code>{name}</code>
+                  </td>
+                  <td className="dim aside">{inConfig ? "" : "not referenced in chloe.config.ts"}</td>
+                  <td className="right">
+                    {name.startsWith("CHLOE_") && (
+                      <button className="small" onClick={() => void remove(name)}>
+                        Remove
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </>
   );
@@ -317,9 +326,7 @@ function Keys() {
 
 /**
  * chloe.config.ts as text, for the settings, the default model and the
- * process.env lines that hand keys over. The server loads and type checks a
- * save before it keeps it, so a mistake comes back as the reason and the file
- * stays as it was.
+ * process.env lines that hand keys over.
  */
 function Config({ loaded }: { loaded: () => void }) {
   const [text, setText] = useState<string | null>(null);
@@ -358,28 +365,23 @@ function Config({ loaded }: { loaded: () => void }) {
 
   if (text === null) return null;
   return (
-    <>
-      <p className="empty">
-        For anything the forms above do not cover. Never put a key here: put it in Keys. If a save breaks something,
-        the old file stays.
-      </p>
-      <form onSubmit={save}>
-        <CodeEditor
-          text={text}
-          language="chloe.config.ts"
-          onChange={(next) => {
-            setText(next);
-            setDone(false);
-          }}
-          label="chloe.config.ts"
-        />
-        <button className="small" type="submit" disabled={busy || text === saved}>
-          {busy ? "Checking" : "Save"}
+    <form onSubmit={save}>
+      <CodeEditor
+        text={text}
+        language="chloe.config.ts"
+        onChange={(next) => {
+          setText(next);
+          setDone(false);
+        }}
+        label="chloe.config.ts"
+      />
+      <div className="overview-actions">
+        <button className="save-primary" type="submit" disabled={busy || text === saved}>
+          {busy ? "Checking…" : "Save config"}
         </button>
-      </form>
-      {done && <p className="empty">Saved and loaded.</p>}
+        {done && <span className="dim">Saved and loaded.</span>}
+      </div>
       {trouble && <pre className="bad">{trouble}</pre>}
-    </>
+    </form>
   );
 }
-

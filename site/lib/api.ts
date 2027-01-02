@@ -18,6 +18,7 @@ import type {
   ParkedRun,
   People,
   Place,
+  PromptPart,
   Run,
   RunRow,
   Said,
@@ -218,6 +219,9 @@ export const api = {
   models: (agent: string) => call<{ model: string; route: string }[]>(`/models?agent=${encodeURIComponent(agent)}`),
   /** Changes the model in the agent's agent.ts, and whether it is on Auto or Best available. */
   ownModel: (agent: string, change: { model?: string; auto?: boolean; best?: boolean }) => call<AgentSummary>(`/agents/${agent}/own-model`, change),
+  /** Changes the name, identity, effort, or stopWhen step count in the agent's agent.ts. */
+  changeMeta: (agent: string, change: { name?: string; identity?: string; effort?: string; stopSteps?: number | null }) =>
+    call<AgentSummary>(`/agents/${agent}/meta`, change),
   /** Picks a model for "routine:<id>" or "chat:<thread>". An empty model takes the pick back. */
   pickModel: (agent: string, scope: string, model: string) => call<AgentSummary>(`/agents/${agent}/model`, { scope, model }),
   health: () => call<{ agents: string[]; running: string[] }>("/health"),
@@ -236,8 +240,12 @@ export const api = {
   files: (agent: string) => call<Entry[]>(`/agents/${agent}/files`),
   /** `path` is the file the words are in, when they are in one and not written into the agent's definition. */
   purpose: (agent: string) => call<{ text: string; path?: string }>(`/agents/${agent}/purpose`),
-  prompt: (agent: string) => call<{ text: string; purpose: string }>(`/agents/${agent}/prompt${zone ? `?timeZone=${encodeURIComponent(zone)}` : ""}`),
+  prompt: (agent: string) => call<{ text: string; purpose: string; parts?: PromptPart[] }>(`/agents/${agent}/prompt${zone ? `?timeZone=${encodeURIComponent(zone)}` : ""}`),
   agentSkills: (agent: string) => call<Skill[]>(`/agents/${agent}/skills`),
+  createSkill: (agent: string, skill: { name: string; description?: string; body?: string }) =>
+    call<{ path: string; skills: Skill[] }>(`/agents/${agent}/skills`, skill),
+  deleteSkill: (agent: string, path: string) =>
+    call<{ deleted: string; skills: Skill[] }>(`/agents/${agent}/skills/delete`, { path }),
   agentTools: (agent: string) => call<AgentTool[]>(`/agents/${agent}/tools`),
   abilities: (agent: string) => call<AgentAbility[]>(`/agents/${agent}/abilities`),
   /** Switch an ability on or off in the agent's agent.ts, and get every ability and tool back as it now loads. */

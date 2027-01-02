@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { api } from "../../lib/api.ts";
 import type { Field } from "../../lib/types.ts";
+import { Link } from "./Link.tsx";
 
 /** One setting in a form: which, what to call it, and how to ask for it. */
 export interface Ask {
@@ -69,7 +70,7 @@ export function Fields({ fields, asks, saved }: { fields: Field[]; asks: Ask[]; 
             <div key={ask.path} className="field">
               <span className="label">{ask.label}</span>
               <span className="dim">
-                Written as code in chloe.config.ts, so it is changed in <a href="#file">the file</a>.
+                Written as code in chloe.config.ts, so it is changed in <Link to={{ at: "configuration", tab: "file" }}>Config file</Link>.
               </span>
             </div>
           );
@@ -130,12 +131,12 @@ export function Fields({ fields, asks, saved }: { fields: Field[]; asks: Ask[]; 
           </label>
         );
       })}
-      <div>
-        <button className="small" type="submit" disabled={busy || !changed.length}>
-          {busy ? "Checking" : "Save"}
+      <div className="overview-actions">
+        <button className="save-primary" type="submit" disabled={busy || !changed.length}>
+          {busy ? "Saving…" : "Save changes"}
         </button>
+        {done && <span className="dim">Saved to chloe.config.ts{asks.some((ask) => ask.kind === "secret") ? " and .env" : ""}.</span>}
       </div>
-      {done && <p className="empty">Saved to chloe.config.ts{asks.some((ask) => ask.kind === "secret") ? " and .env" : ""}, and loaded.</p>}
       {trouble && <pre className="bad">{trouble}</pre>}
     </form>
   );
