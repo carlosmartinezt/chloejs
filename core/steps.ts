@@ -177,15 +177,12 @@ export interface AgentStep<O extends Shape = Shape, T extends Tools = Tools> {
   /** What you want done (the goal), not how to do it. Required. */
   prompt: string;
   /**
-   * The tools the model may call, keyed by name, each made with the AI SDK's
-   * `tool()`. The model can call nothing else. Required, and it must not be
-   * empty (with no tools, use `work.model()`).
-   *
-   * Each tool needs an `execute` function. A tool that changes the agent
-   * itself, like `selfWriteFile`, is not allowed: only the owner can ask for
-   * that, in a chat.
+   * Extra tools the model may call, keyed by name, each made with the AI SDK's
+   * `tool()`. Merged on top of the agent's own tools and abilities (excluding
+   * tools that modify the agent itself, like `selfWriteFile`). Omit to inherit
+   * all of the agent's tools and abilities as-is.
    */
-  tools: T;
+  tools?: T;
   /**
    * The shape the final answer must have, as for `work.model()`. If the
    * answer does not fit, the model is told what was wrong and asked once more.
@@ -399,7 +396,7 @@ export interface Work<State = Data, Args = Data> {
    * and `budget`. Every tool call is saved with the run. See `AgentStep` for
    * the options.
    */
-  agent<O extends Shape, T extends Tools>(name: string, options: AgentStep<O, T> & { output: O }): Promise<Answer<O>>;
+  agent<O extends Shape, T extends Tools = Tools>(name: string, options: AgentStep<O, T> & { output: O }): Promise<Answer<O>>;
   /**
    * Gives a model a goal and some tools, and lets it decide which tools to
    * call and in what order. With no `output`, returns its final answer as
@@ -410,7 +407,7 @@ export interface Work<State = Data, Args = Data> {
    * and `budget`. Every tool call is saved with the run. See `AgentStep` for
    * the options.
    */
-  agent<T extends Tools>(name: string, options: Omit<AgentStep<Shape, T>, "output">): Promise<string>;
+  agent<T extends Tools = Tools>(name: string, options: Omit<AgentStep<Shape, T>, "output">): Promise<string>;
   /**
    * Sends a person a question, and pauses the run until they answer. Returns
    * their answer, checked against the `answer` schema.
@@ -982,13 +979,24 @@ function agentStep<O extends Shape>(ctx: Ctx, name: string, options: AgentStep<O
   return once<unknown>(ctx, name, "agent", options.timeLimit ?? AGENT_STEP_MINUTES, async (charge, calls, signal) => {
     const using = options.model ? nameOf(options.model) : modelFor(ctx.agent, ctx.job);
     const effort = options.effort ?? effortFor(ctx.agent, ctx.job);
-    const tools = options.tools;
-    for (const [id, one] of Object.entries(tools)) {
+    const inherited: Tools = {};
+    for (const [id, one] of Object.entries(ctx.agent.tools ?? {})) {
+      if ((one as ChloeTool).changesAgent) continue;
+      inherited[id] = one;
+    }
+    const extra = options.tools ?? {};
+    for (const [id, one] of Object.entries(extra)) {
       const wrong = cannotRun(id, one);
       if (wrong) throw new Error(`agent(${JSON.stringify(name)}): ${wrong}`);
       if ((one as ChloeTool).changesAgent) {
         throw new Error(`agent(${JSON.stringify(name)}) was given ${id}, which changes the agent. Only its owner asking in a chat may do that, never a job.`);
       }
+    }
+    const tools: Tools = { ...inherited, ...extra };
+    for (const [id, one] of Object.entries(inherited)) {
+      if (id in extra) continue;
+      const wrong = cannotRun(id, one);
+      if (wrong) throw new Error(`agent(${JSON.stringify(name)}): ${wrong}`);
     }
     if (Object.keys(tools).length === 0) {
       throw new Error(

@@ -322,6 +322,23 @@ about("an agent step that runs out of steps, and one with nothing to call");
   is("an agent step with no tools is a model step, and says so", refused.includes("use model(...)"), true);
   // A capped run leaves whatever it did not use behind it.
   answers.length = 0;
+
+  let ranInherited = false;
+  const ping = tool({ description: "Ping.", inputSchema: z.object({}), execute: () => { ranInherited = true; return "pong"; } });
+  const selfEdit = Object.assign(
+    tool({ description: "Edit self.", inputSchema: z.object({}), execute: () => "nope" }),
+    { changesAgent: true as const },
+  );
+  const callPing = { id: "p1", type: "function", function: { name: "ping", arguments: "{}" } };
+  answers.push({ content: "", tool_calls: [callPing] }, "ponged");
+  const inherits = codeJob("inherits", async (work) =>
+    work.agent("use agent tools", { prompt: "Ping." }),
+  );
+  const inheritedAgent = { ...agentFor(inherits), tools: { ping, selfEdit } };
+  const inheritedOut = await work({ agent: inheritedAgent, job: inherits }).then((r) => r.text, (error: Error) => error.message);
+  is("an agent step inherits the agent's tools when tools is omitted", inheritedOut, "ponged");
+  is("and ran the inherited tool while skipping changesAgent tools", ranInherited, true);
+  answers.length = 0;
 }
 
 about("an agent step stopped by the AI SDK's own conditions, and outputs other than an object");
