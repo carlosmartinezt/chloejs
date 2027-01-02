@@ -272,6 +272,18 @@ export interface Way {
   signIn?: boolean;
   /** Governance mode: `"shared"` (admin authenticates for all users) or `"per-user"` (each user authenticates themselves). */
   auth?: "shared" | "per-user";
+  /** `"mcp"` for MCP server connections. */
+  kind?: "mcp";
+  /** Server URL for MCP connections. */
+  url?: string;
+  /** True when the MCP connection authenticates via OAuth 2.1. */
+  oauth?: boolean;
+  /** True when the MCP connection has a bearer token configured. */
+  hasToken?: boolean;
+  /** Names of custom HTTP headers configured on the MCP connection. */
+  headerNames?: string[];
+  /** True when this connection is written as a plain `mcpConnection({...})` in agent.ts and can be edited or removed from the UI. */
+  editable?: boolean;
   /** How it was set up, as the agent's definition wrote it. Never a credential. */
   settings?: { name: string; value: string }[];
 }

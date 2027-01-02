@@ -307,6 +307,25 @@ export const api = {
   setChannel: (agent: string, change: { name: string; on?: boolean; set?: Record<string, unknown>; secrets?: Record<string, string> }) =>
     call<ChannelShown[]>(`/agents/${agent}/channels`, change),
   connections: (agent: string) => call<Way[]>(`/agents/${agent}/connections`),
+  /** Add or update an MCP server connection on an agent (secrets go into .env). */
+  saveConnection: (
+    agent: string,
+    spec: {
+      name: string;
+      url: string;
+      does?: string;
+      oauth?: boolean;
+      auth?: "shared" | "per-user";
+      token?: string;
+      clearToken?: boolean;
+      headers?: Record<string, string>;
+      tools?: string[];
+      replace?: boolean;
+    },
+  ) => call<{ connections: Way[]; tools: AgentTool[] }>(`/agents/${agent}/connections`, spec),
+  /** Remove an editable MCP server connection from an agent. */
+  removeConnection: (agent: string, name: string) =>
+    call<{ connections: Way[]; tools: AgentTool[] }>(`/agents/${agent}/connections/${encodeURIComponent(name)}/remove`, {}),
   /** Start a connection's sign-in: what to tell the person, and the link to open, sent as it is. */
   startSignIn: (agent: string, name: string) =>
     call<{ say: string; link?: string; code?: string }>(`/agents/${agent}/connections/${encodeURIComponent(name)}/sign-in`, {}),

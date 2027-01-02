@@ -30,7 +30,7 @@ import { models, quickFor } from "#chloe/model/model";
 import { nameThread } from "#chloe/model/naming";
 import { chatFileFor, chatFileHeaders, keepChatFile, sharedChatFile } from "#chloe/services/chatFilesService";
 import { agentChange, agentChanges, agentSeen, agentUndo, placeOf } from "./changes.ts";
-import { changeAgentMeta, changeChannel, changeAbility, changeModel, changeSettings, changeTool, configFields, configText, InCode, keysUsed, saveConfig, stopWhenOf } from "./config.ts";
+import { changeAgentMeta, changeChannel, changeAbility, changeModel, changeSettings, changeTool, configFields, configText, InCode, keysUsed, reloadAgent, removeMcpConnection, saveConfig, saveMcpConnection, stopWhenOf } from "./config.ts";
 import { createRoutine, createSkill, deleteRoutine, deleteSkill, editable, open, readRoutineFile, save, tree, updateRoutine } from "./files.ts";
 import {
   memoryCommit,
@@ -1225,6 +1225,52 @@ const routes: Route[] = [
     handle: async ({ response, context, params, who }) =>
       json(response, await asPerson(who?.kind === "member" ? who.email : undefined, () => connectionsOf(context.agent(params.id)))),
   },
+  {
+    method: "POST",
+    path: "/api/agents/:id/connections",
+    does: "Add or update an MCP server connection in the agent's agent.ts (secrets go into .env). Hands back connections and tools as the agent now loads.",
+    takes: '{"name": "granola", "url": "https://mcp.granola.ai/mcp", "oauth": true}',
+    handle: async ({ request, response, context, params }) => {
+      const agent = context.agent(params.id);
+      const spec = await body(
+        request,
+        z.object({
+          name: z.string().trim().min(1),
+          url: z.string().trim().min(1),
+          does: z.string().optional(),
+          oauth: z.boolean().optional(),
+          auth: z.enum(["shared", "per-user"]).optional(),
+          token: z.string().optional(),
+          clearToken: z.boolean().optional(),
+          headers: z.record(z.string(), z.string()).optional(),
+          tools: z.array(z.string()).optional(),
+          replace: z.boolean().optional(),
+        }),
+      );
+      try {
+        const now = await saveMcpConnection(agent, spec);
+        json(response, { connections: await connectionsOf(now), tools: await toolsOf(now) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/agents/:id/connections/:name/remove",
+    does: "Remove an MCP server connection from the agent's agent.ts and clean up its .env secrets. Hands back connections and tools as the agent now loads.",
+    handle: async ({ response, context, params }) => {
+      const agent = context.agent(params.id);
+      try {
+        const now = await removeMcpConnection(agent, params.name);
+        json(response, { connections: await connectionsOf(now), tools: await toolsOf(now) });
+      } catch (error) {
+        if (error instanceof NotFound || error instanceof BadRequest) throw error;
+        throw new BadRequest((error as Error).message);
+      }
+    },
+  },
   // A person at the page signing in, the same three functions a chat uses, so
   // there is one sign-in and two places to start it.
   {
@@ -1243,7 +1289,13 @@ const routes: Route[] = [
     member: "chat",
     handle: async ({ request, response, context, params, who }) => {
       const { answer } = await body(request, z.object({ answer: z.string().trim().min(1) }));
-      json(response, { said: await asPerson(who?.kind === "member" ? who.email : undefined, () => signInOf(context.agent(params.id), params.name).finish(answer)) });
+      const agent = context.agent(params.id);
+      const said = await asPerson(who?.kind === "member" ? who.email : undefined, () => signInOf(agent, params.name).finish(answer));
+      // Reload MCP tool connections so newly authorized tools become available right away.
+      if (agent.connections?.some((one) => one.name === params.name)) {
+        await reloadAgent(agent).catch(() => undefined);
+      }
+      json(response, { said });
     },
   },
   {

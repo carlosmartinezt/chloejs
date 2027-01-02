@@ -691,6 +691,404 @@ function pruneEmpty(text: string, at: number, path: string[]): string {
   return out;
 }
 
+/** Reloads an agent from disk (e.g. after completing an OAuth sign-in for an MCP connection). */
+export async function reloadAgent(agent: Home): Promise<Agent> {
+  return loadAgain(agent);
+}
+
+/** Input for adding or updating an MCP server connection on an agent from the dashboard. */
+export interface McpConnectionInput {
+  name: string;
+  url: string;
+  does?: string;
+  oauth?: boolean;
+  auth?: "shared" | "per-user";
+  /** Bearer token to store in .env. Omit when editing to keep existing token. */
+  token?: string;
+  /** When editing, set true to remove any stored bearer token. */
+  clearToken?: boolean;
+  /** Custom HTTP headers (values are stored in .env, never hardcoded in agent.ts). */
+  headers?: Record<string, string>;
+  /** Optional list of MCP tool names to expose. */
+  tools?: string[];
+  /** True when editing an existing MCP connection in place. */
+  replace?: boolean;
+}
+
+const CONNECTIONS_IMPORT = /import\s*\{([^}]*)\}\s*from\s*["']@chloejs\/core\/connections["'];?/;
+
+function addConnectionsImport(text: string): string {
+  const found = CONNECTIONS_IMPORT.exec(text);
+  if (found) {
+    const names = found[1].split(",").map((one) => one.trim()).filter(Boolean);
+    if (names.includes("mcpConnection")) return text;
+    return (
+      text.slice(0, found.index) +
+      `import { ${[...names, "mcpConnection"].join(", ")} } from "@chloejs/core/connections";` +
+      text.slice(found.index + found[0].length)
+    );
+  }
+  if (/import\s+\*\s+as\s+\w+\s+from\s*["']@chloejs\/core\/connections["']/.test(text) || /\bmcpConnection\b/.test(text)) {
+    throw new InCode("agent.ts imports from @chloejs/core/connections some other way, so mcpConnection is added in the file.");
+  }
+  const imports = [...text.matchAll(/^import .*;?\s*$/gm)];
+  const last = imports.at(-1);
+  const line = `import { mcpConnection } from "@chloejs/core/connections";\n`;
+  if (!last) return line + text;
+  const end = last.index + last[0].length;
+  return text.slice(0, end) + (text[end - 1] === "\n" ? "" : "\n") + line.trimEnd() + text.slice(end);
+}
+
+function dropConnectionsImport(text: string): string {
+  const found = CONNECTIONS_IMPORT.exec(text);
+  if (!found) return text;
+  const names = found[1].split(",").map((one) => one.trim()).filter(Boolean);
+  if (!names.includes("mcpConnection")) return text;
+  const rest = text.slice(0, found.index) + text.slice(found.index + found[0].length).replace(/^\n/, "");
+  if (/\bmcpConnection\b/.test(rest)) return text;
+  const kept = names.filter((one) => one !== "mcpConnection");
+  if (kept.length) {
+    return (
+      text.slice(0, found.index) +
+      `import { ${kept.join(", ")} } from "@chloejs/core/connections";` +
+      text.slice(found.index + found[0].length)
+    );
+  }
+  return rest;
+}
+
+interface ArrayItem {
+  start: number;
+  valueStart: number;
+  valueEnd: number;
+  end: number;
+}
+
+/** Top-level items inside an array literal opening at `open`. */
+function arrayItems(text: string, open: number): ArrayItem[] {
+  const flat = blank(text);
+  const close = closing(text, open);
+  const out: ArrayItem[] = [];
+  let i = open + 1;
+  while (i < close) {
+    while (i < close && /\s/.test(flat[i])) i++;
+    if (i >= close) break;
+    const start = i;
+    const valueStart = i;
+    let depth = 0;
+    while (i < close) {
+      const c = flat[i];
+      if ("{[(".includes(c)) depth++;
+      else if ("}])".includes(c)) depth--;
+      else if (c === "," && depth === 0) break;
+      i++;
+    }
+    let valueEnd = i;
+    while (valueEnd > valueStart && /\s/.test(flat[valueEnd - 1])) valueEnd--;
+    const end = i < close ? i + 1 : valueEnd;
+    out.push({ start, valueStart, valueEnd, end });
+    i = end;
+  }
+  return out;
+}
+
+/** If `item` is a plain `mcpConnection({ name: "..." })` call, returns its name and `{` offset. */
+function mcpCallOf(text: string, item: ArrayItem): { name: string; open: number } | undefined {
+  const flat = blank(text);
+  const slice = flat.slice(item.valueStart, item.valueEnd);
+  const head = /^mcpConnection\s*\(\s*\{/.exec(slice);
+  if (!head) return undefined;
+  const open = item.valueStart + head[0].length - 1;
+  const close = closing(text, open);
+  if (!/^\s*\)\s*$/.test(flat.slice(close + 1, item.valueEnd))) return undefined;
+  const nameEntry = entries(text, open).find((one) => one.key === "name");
+  if (!nameEntry) return undefined;
+  const parsed = literal(text.slice(nameEntry.valueStart, nameEntry.valueEnd));
+  return typeof parsed === "string" ? { name: parsed, open } : undefined;
+}
+
+/** Names of MCP connections written as plain `mcpConnection({ ... })` items in `agent.ts`. */
+export function editableMcpNames(text: string): Set<string> {
+  const out = new Set<string>();
+  try {
+    const at = agentObject(text);
+    const found = entries(text, at).find((one) => one.key === "connections");
+    if (!found || text[found.valueStart] !== "[") return out;
+    for (const item of arrayItems(text, found.valueStart)) {
+      const call = mcpCallOf(text, item);
+      if (call) out.add(call.name);
+    }
+  } catch {
+    // Agent file has no plain defineAgent({ ... }); treat none as UI-editable.
+  }
+  return out;
+}
+
+function mcpEnvKey(agentId: string, connName: string, suffix: string): string {
+  const clean = (part: string) => part.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return `CHLOE_MCP_${clean(agentId)}_${clean(connName)}_${clean(suffix)}`;
+}
+
+function formatMcpCall(spec: {
+  name: string;
+  url: string;
+  does?: string;
+  oauth?: boolean;
+  auth?: "shared" | "per-user";
+  tokenEnv?: string | null;
+  headerEnvs?: Record<string, string>;
+  tools?: string[];
+}, indent: string): string {
+  const inner = `${indent}  `;
+  const lines: string[] = [
+    `${inner}name: ${JSON.stringify(spec.name)},`,
+    `${inner}url: ${JSON.stringify(spec.url)},`,
+  ];
+  if (spec.oauth) lines.push(`${inner}oauth: true,`);
+  if (spec.auth) lines.push(`${inner}auth: ${JSON.stringify(spec.auth)},`);
+  if (spec.tokenEnv) lines.push(`${inner}token: process.env.${spec.tokenEnv},`);
+  const headerKeys = Object.keys(spec.headerEnvs ?? {});
+  if (headerKeys.length > 0) {
+    const pairs = headerKeys.map((k) => `${said(k)}: process.env.${spec.headerEnvs![k]} ?? ""`).join(", ");
+    lines.push(`${inner}headers: { ${pairs} },`);
+  }
+  if (spec.tools && spec.tools.length > 0) {
+    lines.push(`${inner}tools: [${spec.tools.map((t) => JSON.stringify(t)).join(", ")}],`);
+  }
+  if (spec.does?.trim()) {
+    lines.push(`${inner}does: ${JSON.stringify(spec.does.trim())},`);
+  }
+  return `mcpConnection({\n${lines.join("\n")}\n${indent}})`;
+}
+
+/**
+ * Pure text transform: adds or updates an `mcpConnection({ ... })` entry in `agent.ts`.
+ */
+export function setMcpConnectionIn(
+  text: string,
+  spec: {
+    name: string;
+    url: string;
+    does?: string;
+    oauth?: boolean;
+    auth?: "shared" | "per-user";
+    tokenEnv?: string | null;
+    headerEnvs?: Record<string, string>;
+    tools?: string[];
+    replace?: boolean;
+  },
+): string {
+  if (!/^[a-z][a-zA-Z0-9]*$/.test(spec.name)) {
+    throw new BadRequest(`Connection name must be one word starting with a lowercase letter (e.g. "granola", "notion", "myServer"), not ${JSON.stringify(spec.name)}.`);
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(spec.url);
+  } catch {
+    throw new BadRequest(`Invalid MCP server URL: ${JSON.stringify(spec.url)}.`);
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new BadRequest(`MCP server URL must start with http:// or https://.`);
+  }
+
+  let out = addConnectionsImport(text);
+  const at = agentObject(out);
+  const found = entries(out, at).find((one) => one.key === "connections");
+  const baseIndent = indentAt(out, at);
+  const itemIndent = `${baseIndent}    `;
+
+  if (!found) {
+    const call = formatMcpCall(spec, itemIndent);
+    const value = `[\n${itemIndent}${call},\n${baseIndent}  ]`;
+    return put(out, at, ["connections"], value, "agent.ts");
+  }
+  if (out[found.valueStart] !== "[") {
+    throw new InCode("connections is written as code in agent.ts, so edit it in the file.");
+  }
+
+  const open = found.valueStart;
+  const close = closing(out, open);
+  const items = arrayItems(out, open);
+  const existing = items.find((item) => mcpCallOf(out, item)?.name === spec.name);
+
+  if (existing) {
+    if (!spec.replace) {
+      throw new BadRequest(`This agent already has a connection called ${JSON.stringify(spec.name)}.`);
+    }
+    const existingIndent = indentAt(out, existing.start);
+    const call = formatMcpCall(spec, existingIndent);
+    return out.slice(0, existing.valueStart) + call + out.slice(existing.valueEnd);
+  }
+
+  const arrayIndent = indentAt(out, open);
+  const nextIndent = items.length > 0 ? indentAt(out, items[0].start) : `${arrayIndent}  `;
+  const call = formatMcpCall(spec, nextIndent);
+
+  if (items.length === 0) {
+    return `${out.slice(0, open + 1)}\n${nextIndent}${call},\n${arrayIndent}${out.slice(close)}`;
+  }
+
+  const last = items[items.length - 1];
+  const hasComma = out.slice(last.valueEnd, last.end).includes(",");
+  const after = Math.max(last.end, last.valueEnd);
+  const inner = out.slice(open + 1, close);
+  if (!inner.includes("\n")) {
+    return hasComma
+      ? `${out.slice(0, last.end)} ${call},${out.slice(last.end)}`
+      : `${out.slice(0, last.valueEnd)}, ${call}${out.slice(last.valueEnd)}`;
+  }
+  const lineEnd = out.indexOf("\n", after);
+  const insertAt = lineEnd === -1 || lineEnd > close ? after : lineEnd;
+  const line = `\n${nextIndent}${call},`;
+  if (hasComma) return out.slice(0, insertAt) + line + out.slice(insertAt);
+  return out.slice(0, last.valueEnd) + "," + out.slice(last.valueEnd, insertAt) + line + out.slice(insertAt);
+}
+
+/**
+ * Pure text transform: removes an `mcpConnection({ name })` entry from `agent.ts`,
+ * returning the updated source and any `CHLOE_MCP_*` env keys referenced only by it.
+ */
+export function removeMcpConnectionIn(text: string, name: string): { text: string; removedEnvKeys: string[] } {
+  const at = agentObject(text);
+  const found = entries(text, at).find((one) => one.key === "connections");
+  if (!found || text[found.valueStart] !== "[") {
+    throw new NotFound(`No editable MCP connection called ${JSON.stringify(name)} in agent.ts.`);
+  }
+  const open = found.valueStart;
+  const items = arrayItems(text, open);
+  const match = items.find((item) => mcpCallOf(text, item)?.name === name);
+  if (!match) {
+    throw new NotFound(`No editable MCP connection called ${JSON.stringify(name)} in agent.ts.`);
+  }
+  const snippet = text.slice(match.valueStart, match.valueEnd);
+  const envKeys = [...snippet.matchAll(/process\.env\.(CHLOE_MCP_[A-Z0-9_]+)/g)].map((m) => m[1]);
+
+  let out: string;
+  if (items.length === 1) {
+    out = put(text, at, ["connections"], null, "agent.ts");
+  } else {
+    out = remove(text, { key: null, start: match.start, valueStart: match.valueStart, valueEnd: match.valueEnd, end: match.end });
+  }
+  out = dropConnectionsImport(out);
+  const removedEnvKeys = [...new Set(envKeys)].filter((key) => !new RegExp(`\\b${key}\\b`).test(out));
+  return { text: out, removedEnvKeys };
+}
+
+/**
+ * Adds or updates an MCP server connection on `agent`, writing secrets to `.env`
+ * and `mcpConnection(...)` to `agent.ts`, then reloading the agent.
+ */
+export async function saveMcpConnection(agent: Home, input: McpConnectionInput): Promise<Agent> {
+  const name = input.name.trim();
+  const url = input.url.trim();
+  const file = join(agent.folder, "agent.ts");
+  if (!existsSync(file)) throw new NotFound(`${agent.id} has no agent.ts, so connections are changed where it is defined.`);
+  const currentText = await readFile(file, "utf8");
+
+  // Inspect existing mcpConnection entry when replacing, so existing env refs are preserved unless changed.
+  let existingTokenEnv: string | undefined;
+  const existingHeaderEnvs: Record<string, string> = {};
+  if (input.replace) {
+    try {
+      const at = agentObject(currentText);
+      const found = entries(currentText, at).find((one) => one.key === "connections");
+      if (found && currentText[found.valueStart] === "[") {
+        const item = arrayItems(currentText, found.valueStart).find((one) => mcpCallOf(currentText, one)?.name === name);
+        const call = item && mcpCallOf(currentText, item);
+        if (call) {
+          const props = entries(currentText, call.open);
+          const tok = props.find((one) => one.key === "token");
+          if (tok) existingTokenEnv = envName(currentText.slice(tok.valueStart, tok.valueEnd));
+          const hdrs = props.find((one) => one.key === "headers");
+          if (hdrs && currentText[hdrs.valueStart] === "{") {
+            for (const h of entries(currentText, hdrs.valueStart)) {
+              if (!h.key) continue;
+              const raw = currentText.slice(h.valueStart, h.valueEnd);
+              const ref = /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/.exec(raw)?.[1];
+              if (ref) existingHeaderEnvs[h.key] = ref;
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through to normal validation inside setMcpConnectionIn.
+    }
+  }
+
+  const env: Record<string, string | null> = {};
+  let tokenEnv: string | null = null;
+  if (input.oauth) {
+    if (existingTokenEnv?.startsWith("CHLOE_MCP_")) env[existingTokenEnv] = null;
+  } else if (input.token?.trim()) {
+    tokenEnv = existingTokenEnv ?? mcpEnvKey(agent.id, name, "TOKEN");
+    env[tokenEnv] = input.token.trim();
+  } else if (input.clearToken) {
+    tokenEnv = null;
+    if (existingTokenEnv?.startsWith("CHLOE_MCP_")) env[existingTokenEnv] = null;
+  } else if (input.replace && existingTokenEnv) {
+    tokenEnv = existingTokenEnv;
+  }
+
+  const headerEnvs: Record<string, string> = {};
+  if (input.headers !== undefined) {
+    for (const [rawKey, rawVal] of Object.entries(input.headers)) {
+      const key = rawKey.trim();
+      if (!key) continue;
+      const val = rawVal.trim();
+      if (val) {
+        const envKey = existingHeaderEnvs[key] ?? mcpEnvKey(agent.id, name, `H_${key}`);
+        env[envKey] = val;
+        headerEnvs[key] = envKey;
+      } else if (input.replace && existingHeaderEnvs[key]) {
+        headerEnvs[key] = existingHeaderEnvs[key];
+      }
+    }
+    for (const [oldKey, oldEnv] of Object.entries(existingHeaderEnvs)) {
+      if (!(oldKey in headerEnvs) && oldEnv.startsWith("CHLOE_MCP_")) env[oldEnv] = null;
+    }
+  } else if (input.replace) {
+    Object.assign(headerEnvs, existingHeaderEnvs);
+  }
+
+  const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key] ?? null]));
+  if (Object.keys(env).length) writeEnv(env);
+  try {
+    return await changeAgentFile(agent, (text) =>
+      setMcpConnectionIn(text, {
+        name,
+        url,
+        does: input.does,
+        oauth: input.oauth,
+        auth: input.auth,
+        tokenEnv,
+        headerEnvs,
+        tools: input.tools,
+        replace: input.replace,
+      }),
+    );
+  } catch (error) {
+    if (Object.keys(env).length) writeEnv(before);
+    throw error;
+  }
+}
+
+/**
+ * Removes an editable MCP connection from `agent`'s `agent.ts`, cleans up its
+ * `CHLOE_MCP_*` entries from `.env`, and reloads the agent.
+ */
+export async function removeMcpConnection(agent: Home, name: string): Promise<Agent> {
+  let removedEnvKeys: string[] = [];
+  const next = await changeAgentFile(agent, (text) => {
+    const res = removeMcpConnectionIn(text, name);
+    removedEnvKeys = res.removedEnvKeys;
+    return res.text;
+  });
+  if (removedEnvKeys.length) {
+    writeEnv(Object.fromEntries(removedEnvKeys.map((k) => [k, null])));
+  }
+  return next;
+}
+
 /**
  * agent.ts's text with `name` in `without` when `on` is false and out of it
  * when true, and `without` taken out when nothing is left in it. Throws

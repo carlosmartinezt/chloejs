@@ -110,4 +110,55 @@ import { about, is } from "#chloe/ops/check";
   );
   is("a server that does not answer leaves the agent loading without its tools", Object.keys(without.tools ?? {}).filter((one) => without.toolsFrom?.[one]?.startsWith("connection ")), []);
   is("and the setup page says why", (await connectionsOf(without)).find((one) => one.name === "gone")?.ready, false);
+
+  const granola = mcpConnection({ name: "granola", url: "https://mcp.granola.ai/mcp", oauth: true, auth: "shared" });
+  is("an OAuth MCP connection exposes signIn and reports not signed in yet", Boolean(granola.signIn), true);
+  is("an OAuth MCP connection reports missing until signed in", await granola.missing(), ["Not signed in to granola yet."]);
+  is("an OAuth MCP connection loads with no tools before sign-in", Object.keys(await granola.tools()), []);
+}
+
+{
+  about("editing MCP connections in agent.ts");
+  const { editableMcpNames, removeMcpConnectionIn, setMcpConnectionIn } = await import("#chloe/serve/config");
+  const base = `import { defineAgent, prompt } from "@chloejs/core";
+
+export default defineAgent({
+  id: "demo",
+  model: "m",
+  identity: "",
+  purpose: prompt("purpose.md"),
+});
+`;
+  const withGranola = setMcpConnectionIn(base, {
+    name: "granola",
+    url: "https://mcp.granola.ai/mcp",
+    oauth: true,
+    auth: "per-user",
+    does: "Meeting notes.",
+  });
+  is("adding first MCP connection adds import", withGranola.includes('import { mcpConnection } from "@chloejs/core/connections";'), true);
+  is("adding first MCP connection lists it as editable", [...editableMcpNames(withGranola)], ["granola"]);
+
+  const withNotion = setMcpConnectionIn(withGranola, {
+    name: "notion",
+    url: "https://mcp.notion.com/mcp",
+    tokenEnv: "CHLOE_MCP_DEMO_NOTION_TOKEN",
+  });
+  is("adding a second MCP connection keeps both", [...editableMcpNames(withNotion)].sort(), ["granola", "notion"]);
+  is("token is written as process.env reference", withNotion.includes("token: process.env.CHLOE_MCP_DEMO_NOTION_TOKEN"), true);
+
+  const updated = setMcpConnectionIn(withNotion, {
+    name: "notion",
+    url: "https://mcp.notion.com/v2",
+    oauth: true,
+    replace: true,
+  });
+  is("replacing updates the existing connection in place", updated.includes("https://mcp.notion.com/v2") && !updated.includes("https://mcp.notion.com/mcp"), true);
+
+  const removedOne = removeMcpConnectionIn(withNotion, "notion");
+  is("removing one leaves the other and reports unused env key", [...editableMcpNames(removedOne.text)], ["granola"]);
+  is("removing reports CHLOE_MCP_* env keys to clean up", removedOne.removedEnvKeys, ["CHLOE_MCP_DEMO_NOTION_TOKEN"]);
+
+  const removedAll = removeMcpConnectionIn(removedOne.text, "granola");
+  is("removing the last connection removes connections property and import", !removedAll.text.includes("connections:") && !removedAll.text.includes("@chloejs/core/connections"), true);
 }

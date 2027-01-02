@@ -18,7 +18,8 @@ import { join } from "node:path";
 import { allAbilities, abilityOn, abilityToolSet, abilityValues, type Agent } from "#chloe/load/load";
 import { defaultOf, valueAtName, type OptionSpec } from "#chloe/load/options";
 import { alwaysOnTools, money, spentText } from "#chloe/core/turn";
-import { saidChannel, saidIn, type Said } from "./config.ts";
+import type { McpMeta } from "#chloe/connections/mcp";
+import { editableMcpNames, saidChannel, saidIn, type Said } from "./config.ts";
 import { BadRequest, NotFound } from "./errors.ts";
 
 /** One way in or one way out, said the same way so one page draws both. */
@@ -40,6 +41,18 @@ export interface Way {
   signIn?: boolean;
   /** Governance mode: `"shared"` (admin authenticates for all users) or `"per-user"` (each user authenticates themselves). */
   auth?: ConnectionAuth;
+  /** `"mcp"` for MCP server connections. */
+  kind?: "mcp";
+  /** Server URL for MCP connections. */
+  url?: string;
+  /** True when the MCP connection authenticates via OAuth 2.1. */
+  oauth?: boolean;
+  /** True when the MCP connection has a bearer token configured. */
+  hasToken?: boolean;
+  /** Names of custom HTTP headers configured on the MCP connection. */
+  headerNames?: string[];
+  /** True when this connection is written as a plain `mcpConnection({...})` in agent.ts and can be edited or removed from the UI. */
+  editable?: boolean;
   /** How it was set up, as the agent's definition wrote it. Never a credential. */
   settings?: { name: string; value: string }[];
 }
@@ -393,8 +406,12 @@ function wayOf(model: string, route: Route): Way {
 export async function connectionsOf(agent: Agent): Promise<Way[]> {
   const model = modelFor(agent);
   const out: Way[] = [wayOf(model, routeFor(model))];
+  const file = agent.folder ? join(agent.folder, "agent.ts") : "";
+  const text = file && existsSync(file) ? await readFile(file, "utf8").catch(() => "") : "";
+  const editableNames = text ? editableMcpNames(text) : new Set<string>();
   for (const connection of new Set([...neededBy(agent), ...(agent.connections ?? [])])) {
     const missing = await connection.missing().catch((error: Error) => [error.message]);
+    const mcp = (connection as { mcp?: McpMeta }).mcp;
     out.push({
       name: connection.name,
       does: connection.does,
@@ -403,6 +420,14 @@ export async function connectionsOf(agent: Agent): Promise<Way[]> {
       missing,
       auth: authModeOf(connection),
       ...(connection.signIn && { signIn: true }),
+      ...(mcp && {
+        kind: "mcp",
+        url: mcp.url,
+        ...(mcp.oauth && { oauth: true }),
+        ...(mcp.hasToken && { hasToken: true }),
+        ...(mcp.headerNames?.length && { headerNames: mcp.headerNames }),
+      }),
+      ...(editableNames.has(connection.name) && { editable: true }),
     });
   }
   return out;
