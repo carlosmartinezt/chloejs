@@ -545,8 +545,8 @@ import { agentFor, answers, codeJob, db, gatewayUrl } from "#chloe/ops/test/shar
     await rm(printed, { force: true });
     is(
       "with the tool server required and its own search, pictures and shell off",
-      ["mcp_servers.chloe.required=true", 'web_search="disabled"', "image_generation", "shell_tool"].map((one) => handed.includes(one)),
-      [true, true, true, true],
+      ["mcp_servers.chloe.required=true", 'approval_policy="never"', 'web_search="disabled"', "image_generation", "shell_tool"].map((one) => handed.includes(one)),
+      [true, true, true, true, true],
     );
     is("and an effort as its reasoning setting", [handed.includes('model_reasoning_effort="medium"'), answered.effort], [true, "medium"]);
     let failed = "";

@@ -147,6 +147,8 @@ export async function viaCodex({ model, messages, tools, effort, signal }: Ask):
         (feature) => ["--disable", feature],
       ),
       "--config",
+      'approval_policy="never"',
+      "--config",
       'web_search="disabled"',
       ...(effort ? ["--config", `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
       ...(await toolServer(folder, tools)),
@@ -160,6 +162,7 @@ export async function viaCodex({ model, messages, tools, effort, signal }: Ask):
 
     const cli = settings.model.program.codex;
     let asked: NodeJS.Timeout | undefined;
+    let stopped = false;
     const { code, out, err } = await invoke(cli, args, [transcript, ...notes].join("\n\n"), {
       signal,
       cwd: folder,
@@ -168,11 +171,15 @@ export async function viaCodex({ model, messages, tools, effort, signal }: Ask):
       watch: (text, stop) => {
         if (!text.includes('"mcp_tool_call"')) return;
         clearTimeout(asked);
-        asked = setTimeout(stop, NO_MORE_CALLS);
+        asked = setTimeout(() => {
+          stopped = true;
+          stop();
+        }, NO_MORE_CALLS);
       },
     }).finally(() => clearTimeout(asked));
     // A turn that failed says why in its own lines, which readCodex reads out.
-    if (code !== 0 && !/"type":"(error|turn\.failed)"/.test(out)) {
+    // Ignore a non-zero exit when we intentionally stopped codex after capturing tool calls.
+    if (!stopped && code !== 0 && !/"type":"(error|turn\.failed)"/.test(out)) {
       throw new Error(`Model call refused: codex exited ${code}: ${(err || out).slice(0, 500)}`);
     }
     const { text, calls, tokensIn, tokensOut } = readCodex(out);

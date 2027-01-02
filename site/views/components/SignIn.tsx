@@ -65,7 +65,7 @@ export function SignIn({ agent, name, again, whole, done }: {
   return (
     <div className="signing">
       {!started ? (
-        <button className="small" onClick={() => void start()} disabled={busy}>
+        <button className={again ? "small" : "small go"} onClick={() => void start()} disabled={busy}>
           {again ? "Sign in again" : "Sign in"}
         </button>
       ) : !started.link ? (

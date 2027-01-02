@@ -389,6 +389,8 @@ export interface Said {
   run?: string;
   /** What that run's tool calls came to. */
   did?: { read: number; changed: number; ran: number; other: number; failed: number };
+  /** True when this entry represents a failed run's error message. */
+  failed?: boolean;
 }
 
 /** A file sent with a chat turn, as base64 without the "data:" in front. */

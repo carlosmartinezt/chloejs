@@ -1396,16 +1396,49 @@ const routes: Route[] = [
       const rows = db
         .prepare("select id, role, content, at, summary, run from messages where thread = ? order by id desc limit 100")
         .all(thread) as { id: number; role: string; content: string; at: string; summary: number; run: string | null }[];
+      const ordered = rows.reverse();
       // A member is not shown the steps (see /api/runs/:id), so not what they came to either.
-      const did = memberOf(who) ? new Map<string, Did>() : stepsOf(rows.flatMap((one) => (one.run ? [one.run] : [])));
-      // `summary` only on the one /compact wrote.
-      json(
-        response,
-        rows.reverse().map(({ summary, run, ...one }) => ({
+      const isMember = Boolean(memberOf(who));
+      const did = isMember ? new Map<string, Did>() : stepsOf(ordered.flatMap((one) => (one.run ? [one.run] : [])));
+      const seenRuns = new Set(ordered.flatMap((one) => (one.run ? [one.run] : [])));
+      const oldestAt = ordered[0]?.at ?? "";
+      const failures = (
+        db
+          .prepare("select id, error, started, finished from runs where thread = ? and error is not null order by coalesce(finished, started) asc")
+          .all(thread) as { id: string; error: string; started: string; finished: string | null }[]
+      ).filter((one) => !seenRuns.has(one.id) && (!oldestAt || (one.finished ?? one.started) >= oldestAt));
+
+      const items: {
+        id?: number;
+        role: string;
+        content: string;
+        at: string;
+        summary?: boolean;
+        run?: string;
+        did?: Did;
+        failed?: boolean;
+        _seq: number;
+      }[] = [
+        ...ordered.map(({ summary, run, ...one }, idx) => ({
           ...one,
           ...(summary && { summary: true }),
           ...(run && did.has(run) && { run, did: did.get(run) }),
+          _seq: idx,
         })),
+        ...failures.map((one, idx) => ({
+          role: "assistant",
+          content: one.error,
+          at: one.finished ?? one.started,
+          failed: true,
+          ...(!isMember && { run: one.id }),
+          _seq: ordered.length + idx,
+        })),
+      ];
+      items.sort((a, b) => a.at.localeCompare(b.at) || a._seq - b._seq);
+
+      json(
+        response,
+        items.map(({ _seq: _, ...item }) => item),
       );
     },
   },

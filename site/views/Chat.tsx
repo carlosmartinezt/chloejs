@@ -1013,7 +1013,7 @@ export function Chat({
                 onClick={() => go({ at: "agent", agent })}
               >
                 <Icons.Settings />
-                <span>Configuration</span>
+                <span>Settings</span>
               </button>
             )}
           </div>
@@ -1373,6 +1373,11 @@ export function Chat({
                       {line.id !== undefined && !readOnly && (
                         <button className="plain act" data-tip="Fork into a new chat" aria-label="Fork into a new chat" onClick={() => void fork(line)}>
                           <Icons.Branch />
+                        </button>
+                      )}
+                      {line.failed && line.run && owner && (
+                        <button className="plain" onClick={() => go({ at: "log", agent, run: line.run })}>
+                          View log
                         </button>
                       )}
                       {[nameOf(agent), line.at && when(line.at), line.cost !== undefined && (line.unpriced ? spent(line.cost, line.unpriced) : money(line.cost))].filter(Boolean).join(", ")}
